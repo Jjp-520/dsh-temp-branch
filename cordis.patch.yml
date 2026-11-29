@@ -1,0 +1,4 @@
+- insert:
+    - id: dsh-temp-chat
+      name: 'dsh-temp-chat'
+      config: {}

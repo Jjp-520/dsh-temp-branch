@@ -1,5 +1,148 @@
-export const name = 'dsh-temp-chat'
+import { readConfig } from './config.js'
+import { installIsolationB } from './isolation-b.js'
+import { openTempSession, closeTempSession } from './lifecycle.js'
+import { createHandlers } from './rpc.js'
+import { releaseSession } from './release.js'
+import { toTextMessages } from './messages.js'
+import { isTempId } from './ids.js'
 
-export function apply(ctx) {
-  ctx.logger?.info?.('[temp-chat] loaded')
+export const name = 'dsh-temp-chat'
+export const API_PREFIX = '/api/temp-chat'
+
+/**
+ * 临时对话插件入口。
+ *
+ * M1 用 B 模式：会话照常落盘，但列表与投影缓存里过滤掉；关闭时释放会话并删除文件。
+ * 任何一层装配失败都 fail closed：state.ready=false，客户端把按钮变灰并显示原因。
+ */
+export function apply(ctx, rawConfig = {}) {
+  const config = readConfig(rawConfig)
+  const state = { ready: false, reason: null, isolation: 'missing', mode: config.isolationMode }
+
+  const fail = (reason) => {
+    state.reason = reason
+    ctx.logger?.warn?.(`[temp-chat] ${reason}`)
+  }
+
+  // ── 隔离层（B 模式）───────────────────────────────────────────────
+  ctx.inject(['sessionPersistence', 'sessionProjectionCache'], (child) => {
+    try {
+      const iso = installIsolationB(
+        { persistence: child.sessionPersistence, projcache: child.sessionProjectionCache },
+        fail,
+      )
+      state.isolation = 'ok'
+      child.effect(
+        () => () => {
+          iso.restore()
+          state.isolation = 'missing'
+        },
+        'temp-chat.isolation',
+      )
+      ctx.logger?.info?.('[temp-chat] isolation ready (b)')
+    } catch (error) {
+      state.isolation = 'failed'
+      fail(`isolation failed: ${String(error)}`)
+    }
+  })
+
+  // ── 会话依赖：创建 / 读取 / 释放 ──────────────────────────────────
+  const deps = {
+    async createSession(sessionId, seed) {
+      const controller = ctx.get('sessionController')
+      if (typeof controller?.create !== 'function') throw new Error('sessionController.create is unavailable')
+      const created = await controller.create({
+        sessionId,
+        cwd: ctx.get('workingDirectory')?.current?.() ?? undefined,
+      })
+      return created
+    },
+    readMessages(parentSessionId) {
+      const session = ctx.get('sessions')?.get?.(parentSessionId)
+      if (typeof session?.deriveMessages !== 'function') return []
+      return toTextMessages(session.deriveMessages())
+    },
+    agents: { get: (id) => ctx.get('agents')?.get?.(id) },
+    sessions: { get: (id) => ctx.get('sessions')?.get?.(id) },
+    async cancelApprovals(id) {
+      const approval = ctx.get('approval')
+      if (typeof approval?.cancel === 'function') await approval.cancel({ sessionId: id })
+    },
+    async busStop(id) {
+      if (typeof ctx.parallel === 'function') await ctx.parallel('workspace/session-stop', { sessionId: id })
+    },
+    async release(id) {
+      return releaseSession(ctx.registry ?? ctx.root?.registry, id)
+    },
+    async detach(id) {
+      const registry = ctx.get('workspaceRegistry')
+      const removed = []
+      for (const workspace of registry?.list?.() ?? []) {
+        if (workspace?.record?.sessionIds?.includes?.(id) && typeof workspace.detachSession === 'function') {
+          await workspace.detachSession(id)
+          removed.push(id)
+        }
+      }
+      return removed
+    },
+  }
+
+  const handlers = createHandlers({
+    open: async ({ mode, turns }) => {
+      if (!state.ready) throw new Error(state.reason ?? 'temp chat is not ready')
+      const parentSessionId = ctx.get('sessionController')?.activeSessionId?.() ?? undefined
+      const result = await openTempSession(
+        {
+          ...deps,
+          persistence: { create: (id, seed) => deps.createSession(id, seed) },
+        },
+        { parentSessionId, mode, turns },
+      )
+      ctx.logger?.info?.(`[temp-chat] opened ${result.sessionId} (${mode}, turns=${result.turns})`)
+      return result
+    },
+    close: async (sessionId) => {
+      const result = await closeTempSession(deps, sessionId)
+      if (result.closed) ctx.logger?.info?.(`[temp-chat] closed ${sessionId}`)
+      else ctx.logger?.warn?.(`[temp-chat] close failed for ${sessionId}: ${result.reason}`)
+      return result
+    },
+  })
+
+  // ── RPC ─────────────────────────────────────────────────────────
+  ctx.inject(['connection'], (child) => {
+    const route = (run) => async (request) => {
+      try {
+        const body = await request.json().catch(() => ({}))
+        return Response.json({ ok: true, value: await run(body) }, { headers: { 'cache-control': 'no-store' } })
+      } catch (error) {
+        return Response.json({ ok: false, error: String(error?.message ?? error) }, { status: 500 })
+      }
+    }
+    const register = (path, run) =>
+      child.connection.fetch.register({
+        path: `${API_PREFIX}${path}`,
+        methods: ['POST'],
+        requestBody: 'buffered',
+        fetch: route(run),
+      })
+
+    register('/open', (body) => handlers.open(body))
+    register('/close', (body) => handlers.close(body))
+    register('/status', () => ({
+      ready: state.ready,
+      reason: state.reason,
+      isolation: state.isolation,
+      mode: state.mode,
+    }))
+
+    state.ready = true
+    ctx.logger?.info?.('[temp-chat] rpc ready')
+  })
+
+  ctx.effect(() => () => {
+    state.ready = false
+  }, 'temp-chat.state')
 }
+
+export { isTempId }

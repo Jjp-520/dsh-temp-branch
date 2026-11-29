@@ -5,6 +5,9 @@ import { createHandlers } from './rpc.js'
 import { releaseSession } from './release.js'
 import { toTextMessages } from './messages.js'
 import { isTempId } from './ids.js'
+import { removeSessionFiles } from './files.js'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
 
 export const name = 'dsh-temp-chat'
 export const API_PREFIX = '/api/temp-chat'
@@ -23,6 +26,8 @@ export function apply(ctx, rawConfig = {}) {
     state.reason = reason
     ctx.logger?.warn?.(`[temp-chat] ${reason}`)
   }
+
+  const dshHome = () => ctx.get('homePaths')?.home ?? process.env.DSH_HOME ?? join(homedir(), '.dsh')
 
   // ── 隔离层（B 模式）───────────────────────────────────────────────
   ctx.inject(['sessionPersistence', 'sessionProjectionCache'], (child) => {
@@ -103,8 +108,12 @@ export function apply(ctx, rawConfig = {}) {
     },
     close: async (sessionId) => {
       const result = await closeTempSession(deps, sessionId)
-      if (result.closed) ctx.logger?.info?.(`[temp-chat] closed ${sessionId}`)
-      else ctx.logger?.warn?.(`[temp-chat] close failed for ${sessionId}: ${result.reason}`)
+      if (result.closed) {
+        const removed = removeSessionFiles(dshHome(), sessionId)
+        ctx.logger?.info?.(`[temp-chat] closed ${sessionId} (files removed: ${removed.length})`)
+      } else {
+        ctx.logger?.warn?.(`[temp-chat] close failed for ${sessionId}: ${result.reason}`)
+      }
       return result
     },
   })

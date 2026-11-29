@@ -1,0 +1,69 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { openTempSession, closeTempSession } from '../src/host/lifecycle.js'
+
+function deps(overrides = {}) {
+  const created = []
+  const calls = []
+  const d = {
+    created,
+    agents: { get: () => undefined },
+    sessions: { get: () => undefined },
+    persistence: { create: (id, seed) => { created.push({ id, seed }) } },
+    busStop: async (id) => { calls.push(['stop', id]) },
+    cancelApprovals: async (id) => { calls.push(['cancel', id]) },
+    release: async (id) => { calls.push(['release', id]); return 'released' },
+    detach: async (id) => { calls.push(['detach', id]); return ['tchat_x'] },
+    ...overrides,
+  }
+  d.calls = calls
+  return d
+}
+
+test('open creates a tchat session and returns the turn count', async () => {
+  const d = deps()
+  const r = await openTempSession(d, { parentSessionId: 's1', mode: 'with-context', turns: 2 })
+  assert.ok(r.sessionId.startsWith('tchat_'))
+  assert.equal(r.turns, 0)
+  assert.equal(d.created.length, 1)
+  assert.equal(d.created[0].id, r.sessionId)
+})
+
+test('open with context seeds the snapshot', async () => {
+  const d = deps({
+    readMessages: () => [
+      { role: 'user', text: 'u1' },
+      { role: 'assistant', text: 'a1' },
+    ],
+  })
+  const r = await openTempSession(d, { parentSessionId: 's1', mode: 'with-context', turns: 6 })
+  assert.equal(r.turns, 1)
+  assert.deepEqual(d.created[0].seed.map((m) => m.text), ['u1', 'a1'])
+})
+
+test('open fresh seeds nothing', async () => {
+  const d = deps({ readMessages: () => [{ role: 'user', text: 'u1' }] })
+  const r = await openTempSession(d, { parentSessionId: 's1', mode: 'fresh', turns: 6 })
+  assert.equal(r.turns, 0)
+  assert.deepEqual(d.created[0].seed, [])
+})
+
+test('close cancels approvals, stops, releases', async () => {
+  const d = deps()
+  assert.deepEqual(await closeTempSession(d, 'tchat_x'), { closed: true })
+  assert.deepEqual(d.calls.map((c) => c[0]), ['cancel', 'stop', 'release', 'detach'])
+})
+
+test('close reports failure when the session is still held', async () => {
+  const d = deps({ agents: { get: (id) => ({ id }) } })
+  const r = await closeTempSession(d, 'tchat_x')
+  assert.equal(r.closed, false)
+  assert.ok(r.reason)
+})
+
+test('close refuses non-temp ids', async () => {
+  const d = deps()
+  const r = await closeTempSession(d, 'session-1')
+  assert.equal(r.closed, false)
+  assert.equal(d.calls.length, 0)
+})

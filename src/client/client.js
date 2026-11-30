@@ -1,4 +1,4 @@
-// dsh-temp-chat 前端（经典脚本，React 由宿主提供）
+﻿// dsh-temp-chat 前端（经典脚本，React 由宿主提供）
 //
 // 形态参照官方 dsh-client-ui-subagent 的 sidebar-chat：
 //   资源 dsh-resource://tempchat/session/<id>?parent=<pid>
@@ -16,96 +16,6 @@
     factory: function (require) {
       var React = require('react')
       var h = React.createElement
-
-      // ── 浮窗矩形（与 src/client/rect.js 同一套逻辑，那边有单测）────────
-      var DEFAULT_RECT = { x: 120, y: 110, w: 560, h: 660 }
-      var MIN_W = 200
-      var MIN_H = 150
-
-      function rectKey(parentSessionId) {
-        return 'tempChat.rect.' + parentSessionId
-      }
-
-      function rectNum(value, fallback) {
-        return typeof value === 'number' && isFinite(value) ? value : fallback
-      }
-
-      function rectSize(value, fallback) {
-        return typeof value === 'number' && isFinite(value) && value > 0 ? value : fallback
-      }
-
-      function clampRect(rect, viewport) {
-        var vw = rectNum(viewport && viewport.w, 1280)
-        var vh = rectNum(viewport && viewport.h, 800)
-        var source = rect && typeof rect === 'object' ? rect : DEFAULT_RECT
-        var w = Math.min(Math.max(rectSize(source.w, DEFAULT_RECT.w), Math.min(MIN_W, vw)), vw)
-        var h = Math.min(Math.max(rectSize(source.h, DEFAULT_RECT.h), Math.min(MIN_H, vh)), vh)
-        var x = Math.min(Math.max(rectNum(source.x, DEFAULT_RECT.x), 0), Math.max(vw - w, 0))
-        var y = Math.min(Math.max(rectNum(source.y, DEFAULT_RECT.y), 0), Math.max(vh - h, 0))
-        return { x: x, y: y, w: w, h: h }
-      }
-
-      function loadRect(parentSessionId) {
-        try {
-          var raw = window.localStorage.getItem(rectKey(parentSessionId))
-          return raw ? JSON.parse(raw) : undefined
-        } catch (_e) {
-          return undefined
-        }
-      }
-
-      function saveRect(parentSessionId, rect) {
-        try {
-          window.localStorage.setItem(rectKey(parentSessionId), JSON.stringify(rect))
-        } catch (_e) {}
-      }
-
-      function viewportSize() {
-        return { w: window.innerWidth || 1280, h: window.innerHeight || 800 }
-      }
-
-      // 默认：屏幕正中，尺寸是原来的 1.5 倍（560×660 → 840×990），放不下就按屏收缩
-      function centeredRect() {
-        var viewport = viewportSize()
-        var w = Math.min(Math.round(560 * 1.2), Math.max(viewport.w - 40, 360))
-        var h = Math.min(Math.round(660 * 1.2), Math.max(viewport.h - 40, 360))
-        return {
-          x: Math.round((viewport.w - w) / 2),
-          y: Math.round((viewport.h - h) / 2),
-          w: w,
-          h: h,
-        }
-      }
-
-      // 我们自己只占面板的正文区，向上找到真正定位的那个浮层容器再量
-      function panelRect(el) {
-        var node = el
-        var box = null
-        while (node && node !== document.body) {
-          try {
-            var position = window.getComputedStyle(node).position
-            if (position === 'fixed' || position === 'absolute') {
-              box = node.getBoundingClientRect()
-              break
-            }
-          } catch (_e) {}
-          node = node.parentElement
-        }
-        if (!box) box = el.getBoundingClientRect()
-        if (!box || box.width < 50 || box.height < 50) return null
-        return {
-          x: Math.round(box.left),
-          y: Math.round(box.top),
-          w: Math.round(box.width),
-          h: Math.round(box.height),
-        }
-      }
-
-      // 同时写本地缓存与 host 文件：localStorage 按端口隔离，DSH 每次启动端口都变
-      function pushRect(parentSessionId, rect) {
-        saveRect(parentSessionId, rect)
-        call('/rect/set', { parentSessionId: parentSessionId, rect: rect }).catch(function () {})
-      }
 
       // 当前临时会话（每个父会话只允许一个），用订阅让按钮与面板同步刷新
       var activeState = { sessionId: null, parentSessionId: null, tabId: null, turns: 0 }
@@ -266,43 +176,25 @@
                 turns: value.turns,
                 tabId: null,
               })
-              return Promise.resolve(centeredRect()).then(function (rect) {
-                openWith(value.sessionId, rect)
-              })
+              openWith(value.sessionId)
             })
             .catch(function (error) { window.alert('无法开启临时对话：' + error.message) })
             .then(function () { setBusy(false) })
         }
 
-        function openWith(sessionId, rect) {
+        // 就开在右侧栏里：不浮动、不指定矩形，位置与宽度交给侧栏自己
+        function openWith(sessionId) {
           var address = tempAddress(sessionId, props.sessionId)
           try {
-            // 先打开（此时是停靠态），紧接着 float 成指定矩形——float 才接受矩形
-            // 停靠打开后再 float：这是唯一能指定位置与大小的路径（代价：右栏会展开一下）
             props.ctx.sidebarRight.openResource(address)
           } catch (error) {
             rollback(sessionId)
             throw error
           }
-          var place = function () {
-            try {
-              var tab = props.ctx.sidebarRight.active ? props.ctx.sidebarRight.active() : null
-              if (!tab || tab.kind !== 'tempchat') return false
-              setActive({ tabId: tab.id })
-              if (typeof props.ctx.sidebarRight.float !== 'function') return true
-              props.ctx.sidebarRight.float(tab.id, {
-                x: rect.x, y: rect.y, w: rect.w, h: rect.h,
-                width: rect.w, height: rect.h,
-              })
-              return true
-            } catch (_e) {
-              return false
-            }
-          }
-          // 同一帧内先试一次，尽量不让人看到侧栏展开
-          if (!place()) window.setTimeout(place, 60)
-          window.setTimeout(place, 200)
-          window.setTimeout(place, 500)
+          try {
+            var tab = props.ctx.sidebarRight.active ? props.ctx.sidebarRight.active() : null
+            if (tab && tab.kind === 'tempchat') setActive({ tabId: tab.id })
+          } catch (_e) {}
         }
 
         function stop() {

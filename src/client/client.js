@@ -136,7 +136,12 @@
         }, [ready])
 
         if (!ready) {
-          return h('div', { style: { padding: 12, fontSize: 13, opacity: 0.7 } }, '临时对话已结束')
+          var failure = resource && resource.failure
+          return h('div', {
+            style: { padding: 14, fontSize: 13, lineHeight: 1.8, color: failure ? 'crimson' : 'inherit', opacity: 0.85 },
+          }, failure
+            ? '临时对话加载失败：' + JSON.stringify(failure)
+            : '临时对话已结束。点会话头部的「临时」重新开始。')
         }
         var parsedAddress = parseAddress(String(contentId || ''))
         var bringState = React.useState(false)
@@ -301,17 +306,22 @@
                 if (parsed === undefined) throw new Error('temp-chat: invalid address ' + resourceAddress)
                 var signal = options.signal
                 if (signal.aborted) return
-                // 按普通会话 id retain：传子代理地址会让 UI 把它当子会话而变只读
-                var reference
-                try {
-                  reference = scope.sessions.retain(parsed.sessionId, { source: 'tempChat', signal: signal })
-                } catch (error) {
-                  console.warn('[temp-chat] retain by id failed, falling back to address', error)
-                  reference = scope.sessions.retain({
-                    parentSessionId: parsed.parentSessionId,
-                    childSessionId: parsed.sessionId,
-                    mode: 'unknown',
-                  }, { source: 'tempChat', signal: signal })
+                // 按普通会话 id retain。不要回落到子代理地址：
+                // 那条路会让 UI 把它当子会话，输入框变只读（表现就是"没有聊天框"）。
+                var reference = null
+                var lastError = null
+                for (var attempt = 0; attempt < 6 && reference === null; attempt += 1) {
+                  try {
+                    reference = scope.sessions.retain(parsed.sessionId, { source: 'tempChat', signal: signal })
+                  } catch (error) {
+                    lastError = error
+                    if (signal.aborted) return
+                    await new Promise(function (resolve) { window.setTimeout(resolve, 150) })
+                  }
+                }
+                if (reference === null) {
+                  console.error('[temp-chat] retain failed', lastError)
+                  throw lastError ?? new Error('无法打开临时会话')
                 }
                 try {
                   console.info('[temp-chat] resource retained', parsed.sessionId)

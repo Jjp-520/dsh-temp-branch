@@ -67,7 +67,19 @@
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify(body || {}),
         })
-          .then(function (r) { return r.json() })
+          .then(function (r) {
+            return r.text().then(function (text) {
+              if (!r.ok) {
+                // 路由不存在时网关返回的是纯文本（例如 not found），不能按 JSON 解析
+                throw new Error('HTTP ' + r.status + '：' + String(text || '').slice(0, 160))
+              }
+              try {
+                return JSON.parse(text)
+              } catch (_e) {
+                throw new Error('响应不是 JSON：' + String(text || '').slice(0, 160))
+              }
+            })
+          })
           .then(function (payload) {
             if (!payload || payload.ok !== true) throw new Error((payload && payload.error) || '请求失败')
             return payload.value

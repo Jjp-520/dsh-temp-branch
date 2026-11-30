@@ -330,6 +330,9 @@
 
         // 资源 + 右栏 tab：等服务就绪再注册（缺 inject 会静默不执行，这是第一版的坑）
         ctx.inject(['resources', 'sidebarRightTabs', 'sessions', 'slots', 'sidebarRight'], function (scope) {
+          // 正文要 retain 会话：用这个已注入 sessions 的 scope，而不是根 ctx
+          // （根 ctx 没声明 sessions，取属性会抛 "cannot get property ... without inject"）
+          pluginCtx = scope
           try {
           scope.effect(function () {
             return scope.resources.register({

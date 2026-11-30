@@ -294,8 +294,50 @@
             .then(function () { setBusy(false) })
         }
 
-        function round(kind, color, label, title, onClick) {
-          // 会话头部空间小：26px 圆、无边框、带一点投影
+        // 图形全部用内联 SVG 画：文字符号（×、带、空）靠行高居中，永远差半个像素，
+        // 而且不同字体下大小不一。SVG 是几何居中，缩放任意尺寸都不糊。
+        var GLYPH = 15 // 26px 圆里的图形边长
+        function Icon(props) {
+          var k = GLYPH
+          var wrap = {
+            width: k, height: k, viewBox: '0 0 100 100',
+            xmlns: 'http://www.w3.org/2000/svg',
+            'aria-hidden': 'true', focusable: 'false',
+            style: { display: 'block', pointerEvents: 'none' },
+          }
+          var bg = props.bg
+          if (props.kind === 'exit') {
+            // 两条对角线，round 端点，交点正好在圆心（50,50）
+            return h('svg', wrap,
+              h('path', { key: 'a', d: 'M31 31 L69 69', stroke: '#fff', strokeWidth: 13, strokeLinecap: 'round', fill: 'none' }),
+              h('path', { key: 'b', d: 'M69 31 L31 69', stroke: '#fff', strokeWidth: 13, strokeLinecap: 'round', fill: 'none' }))
+          }
+          var shapes = []
+          if (props.kind === 'ctx') {
+            // 后层气泡＝被带进来的前文：细描边 + 淡填充，有形状但不抢主体
+            shapes.push(h('rect', {
+              key: 'back', x: 42, y: 9, width: 48, height: 32, rx: 11,
+              fill: '#fff', fillOpacity: 0.28,
+              stroke: '#fff', strokeOpacity: 0.95, strokeWidth: 6,
+            }))
+          }
+          // 用圆底色描一圈再叠白面，制造两气泡之间的缝隙（否则会粘成一坨）
+          shapes.push(h('rect', {
+            key: 'gap', x: 12, y: 30, width: 64, height: 38, rx: 13,
+            fill: 'none', stroke: bg, strokeWidth: 11,
+          }))
+          shapes.push(h('rect', {
+            key: 'body', x: 12, y: 30, width: 64, height: 38, rx: 13, fill: '#fff',
+          }))
+          shapes.push(h('path', {
+            key: 'tail', d: 'M25 62 L45 62 L29 84 Z', fill: '#fff', stroke: bg, strokeWidth: 4,
+            strokeLinejoin: 'round',
+          }))
+          return h('svg', wrap, shapes)
+        }
+
+        function round(kind, color, title, onClick) {
+          // 会话头部空间小：26px 圆、无边框、带一点投影；内容用 flex 居中
           return h('button', {
             type: 'button',
             className: 'dsh-temp-chat-' + kind,
@@ -306,30 +348,30 @@
             style: {
               width: 26, height: 26, borderRadius: '50%', border: 'none', padding: 0,
               background: color, color: '#fff',
-              fontSize: kind === 'exit' ? 15 : 11,
-              lineHeight: '26px', textAlign: 'center',
+              display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+              lineHeight: 0,
               cursor: busy || !status.ready ? 'default' : 'pointer',
               opacity: busy || !status.ready ? 0.55 : 1,
               boxShadow: '0 1px 3px rgba(0,0,0,.18)',
               flex: '0 0 auto',
             },
-          }, label)
+          }, h(Icon, { kind: kind, bg: color }))
         }
 
         // 已经在临时对话里：只留一个红色 ×（退出）
         if (mine) {
           return h('div', { style: { display: 'flex', alignItems: 'center', gap: 6 } },
-            round('exit', '#dc2626', '×', status.ready
+            round('exit', '#dc2626', status.ready
               ? '退出临时对话（丢弃这段旁支）'
               : ('临时对话不可用：' + (status.reason || '未就绪')), stop))
         }
 
         // 平时：蓝＝带上下文，黄＝空对话
         return h('div', { style: { display: 'flex', alignItems: 'center', gap: 6 } },
-          round('ctx', '#2f6fed', '带', status.ready
+          round('ctx', '#2f6fed', status.ready
             ? '带上下文开临时对话（最近 6 轮）'
             : ('临时对话不可用：' + (status.reason || '未就绪')), function () { start('with-context') }),
-          round('fresh', '#f59e0b', '空', status.ready
+          round('fresh', '#f59e0b', status.ready
             ? '不带上下文，从空对话开始'
             : ('临时对话不可用：' + (status.reason || '未就绪')), function () { start('fresh') }))
       }

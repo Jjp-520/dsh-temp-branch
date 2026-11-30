@@ -1,0 +1,60 @@
+﻿<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<style>
+  body { margin: 0; padding: 28px; background: #f5f6f8; font: 13px/1.6 "Microsoft YaHei", sans-serif; color: #1b2733; }
+  .row { display: flex; align-items: center; gap: 28px; margin-bottom: 26px; }
+  .label { width: 130px; color: #5b6b7a; }
+  .circle { border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; box-shadow: 0 1px 3px rgba(0,0,0,.18); }
+  .s { width: 26px; height: 26px; }
+  .l { width: 104px; height: 104px; }
+  .blue { background: #2f6fed; }
+  .yellow { background: #f59e0b; }
+  .red { background: #dc2626; }
+  .s svg { width: 15px; height: 15px; }
+  .l svg { width: 60px; height: 60px; }
+  .cap { color: #8b9aa8; font-size: 11px; }
+</style>
+</head>
+<body>
+  <div class="row">
+    <div class="label">26px 实际尺寸</div>
+    <span class="circle s blue" id="s-ctx"></span>
+    <span class="circle s yellow" id="s-fresh"></span>
+    <span class="circle s red" id="s-exit"></span>
+    <span class="cap">蓝＝带上下文　黄＝空对话　红＝退出</span>
+  </div>
+  <div class="row">
+    <div class="label">4× 放大</div>
+    <span class="circle l blue" id="l-ctx"></span>
+    <span class="circle l yellow" id="l-fresh"></span>
+    <span class="circle l red" id="l-exit"></span>
+  </div>
+<script>
+function svg(kind, bg) {
+  var open = '<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">'
+  if (kind === 'exit') {
+    return open
+      + '<path d="M31 31 L69 69" stroke="#fff" stroke-width="13" stroke-linecap="round" fill="none"/>'
+      + '<path d="M69 31 L31 69" stroke="#fff" stroke-width="13" stroke-linecap="round" fill="none"/>'
+      + '</svg>'
+  }
+  var body = ''
+  if (kind === 'ctx') {
+    body += '<rect x="42" y="9" width="48" height="32" rx="11" fill="#fff" fill-opacity="0.28" stroke="#fff" stroke-opacity="0.95" stroke-width="6"/>'
+  }
+  body += '<rect x="12" y="30" width="64" height="38" rx="13" fill="none" stroke="' + bg + '" stroke-width="11"/>'
+  body += '<rect x="12" y="30" width="64" height="38" rx="13" fill="#fff"/>'
+  body += '<path d="M25 62 L45 62 L29 84 Z" fill="#fff" stroke="' + bg + '" stroke-width="4" stroke-linejoin="round"/>'
+  return open + body + '</svg>'
+}
+var map = { 'ctx': ['#2f6fed'], 'fresh': ['#f59e0b'], 'exit': ['#dc2626'] }
+Object.keys(map).forEach(function (k) {
+  var bg = map[k][0]
+  document.getElementById('s-' + k).innerHTML = svg(k, bg)
+  document.getElementById('l-' + k).innerHTML = svg(k, bg)
+})
+</script>
+</body>
+</html>

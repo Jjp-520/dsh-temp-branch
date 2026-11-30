@@ -8,7 +8,9 @@
 ;(function () {
   var PLUGIN = 'dsh-temp-chat'
   var API_PREFIX = '/api/temp-chat'
-  var ADDRESS = 'dsh-resource://tempchat/session/'
+  // 地址按「父会话」固定：同一个主对话永远只有同一个浮窗标签，
+  // 位置由 DSH 自己的布局保存，不需要我们反复设置矩形
+  var ADDRESS = 'dsh-resource://tempchat/parent/'
   var CONVERSATION_SLOT = 'tempchat.conversation'
 
   window.__ModuleLoader__.load({
@@ -104,6 +106,7 @@
       var activeRoot = null // 浮动面板里我们的容器，关闭前用它读真实矩形
       var pendingRect = null // 本次打开希望浮窗落在哪
       var pendingParent = null
+      var pluginCtx = null // 供常驻面板 retaining 会话使用
       var listeners = new Set()
       function setActive(patch) {
         activeState = Object.assign({}, activeState, patch)
@@ -121,9 +124,8 @@
       }
 
       // ── 资源地址 ──────────────────────────────────────────────────
-      function tempAddress(sessionId, parentSessionId) {
-        var query = new URLSearchParams({ parent: parentSessionId || '' })
-        return ADDRESS + encodeURIComponent(sessionId) + '?' + query.toString()
+      function tempAddress(parentSessionId) {
+        return ADDRESS + encodeURIComponent(parentSessionId)
       }
 
       function parseAddress(value) {
@@ -131,9 +133,9 @@
         try { url = new URL(value) } catch (_e) { return undefined }
         if (url.protocol !== 'dsh-resource:' || url.hostname.toLowerCase() !== 'tempchat') return undefined
         var parts = url.pathname.split('/').filter(Boolean)
-        if (parts.length !== 2 || parts[0] !== 'session') return undefined
+        if (parts.length !== 2 || parts[0] !== 'parent') return undefined
         try {
-          return { sessionId: decodeURIComponent(parts[1]), parentSessionId: url.searchParams.get('parent') || '' }
+          return { parentSessionId: decodeURIComponent(parts[1]) }
         } catch (_e) { return undefined }
       }
 
@@ -186,81 +188,57 @@
       function SidebarTab(props) {
         var info = props.useTabInfo()
         var contentId = info && info.tab ? info.tab.contentId : null
-        var rootRef = React.useRef(null)
-        var resource = null
-        try {
-          if (props.useResource && contentId) resource = props.useResource(contentId)
-        } catch (error) {
-          console.warn('[temp-chat] resource unavailable', error)
-        }
-        var ready = !!(resource && resource.value !== undefined)
+        var parsed = parseAddress(String(contentId || ''))
+        var parentSessionId = parsed && parsed.parentSessionId
+        var hold = React.useRef({ sessionId: null, reference: null })
+        var tick = React.useState(0)
+        var bump = tick[1]
 
-        // 正文挂载后，再试一次把矩形交给 dock kit（它不接受就算了，绝不动内联样式）
+        // 轮询 host：这个父会话当前有没有活着的临时会话（面板本身常驻，只换里面的会话）
         React.useEffect(function () {
-          if (!ready) return undefined
-          var parsed = parseAddress(String(contentId))
-          if (!parsed || !pendingRect || parsed.parentSessionId !== pendingParent) return undefined
-          var attempt = function () {
-            try {
-              var ctx = props.ctx
-              var tab = ctx.sidebarRight && ctx.sidebarRight.active ? ctx.sidebarRight.active() : null
-              if (!tab || tab.kind !== 'tempchat' || typeof ctx.sidebarRight.float !== 'function') return
-              ctx.sidebarRight.float(tab.id, {
-                x: pendingRect.x, y: pendingRect.y, w: pendingRect.w, h: pendingRect.h,
-                width: pendingRect.w, height: pendingRect.h,
-              })
-            } catch (_e) {}
+          if (!parentSessionId || !pluginCtx) return undefined
+          var disposed = false
+          var poll = function () {
+            call('/current', { parentSessionId: parentSessionId }).then(function (value) {
+              if (disposed) return
+              var next = value && value.sessionId ? value.sessionId : null
+              if (next === hold.current.sessionId) return
+              if (hold.current.reference) {
+                try { hold.current.reference.release() } catch (_e) {}
+              }
+              hold.current = { sessionId: next, reference: null }
+              if (next) {
+                try {
+                  var reference = pluginCtx.sessions.retain(next, { source: 'tempChat' })
+                  hold.current = { sessionId: next, reference: reference }
+                } catch (error) {
+                  console.warn('[temp-chat] retain failed', error)
+                }
+              }
+              bump(function (n) { return n + 1 })
+            }).catch(function () {})
           }
-          var timers = [0, 200].map(function (delay) { return window.setTimeout(attempt, delay) })
-          return function () { timers.forEach(function (timer) { window.clearTimeout(timer) }) }
-        }, [ready, contentId])
+          poll()
+          var timer = window.setInterval(poll, 900)
+          return function () {
+            disposed = true
+            window.clearInterval(timer)
+            if (hold.current.reference) {
+              try { hold.current.reference.release() } catch (_e) {}
+              hold.current = { sessionId: null, reference: null }
+            }
+          }
+        }, [parentSessionId])
 
-        // 拖动/缩放结束后，把容器的真实矩形写回父会话的记忆键
-        React.useEffect(function () {
-          if (!ready) return undefined
-          var save = function () {
-          var el = rootRef.current || activeRoot
-          if (!el) return
-          var parsed = parseAddress(String(contentId))
-          if (!parsed || !parsed.parentSessionId) return
-          var box = panelRect(el)
-          if (!box) return
-          pushRect(parsed.parentSessionId, box)
-        }
-        activeRoot = rootRef.current
-        window.addEventListener('mouseup', save)
-        window.addEventListener('pointerup', save)
-        window.addEventListener('resize', save)
-        // 拖动过程中也能记住（鼠标离开窗口时 mouseup 收不到）
-        var timer = window.setInterval(save, 1500)
-        return function () {
-          window.removeEventListener('mouseup', save)
-          window.removeEventListener('pointerup', save)
-          window.removeEventListener('resize', save)
-          window.clearInterval(timer)
-          if (activeRoot === rootRef.current) activeRoot = null
-        }
-        }, [ready, contentId])
-
-        // 会话已经不在了（上次崩溃/强退留下的 tab）：3 秒后自动关掉这个空标签
-        React.useEffect(function () {
-          if (ready) return undefined
-          var timer = window.setTimeout(function () {
-            try {
-              var actions = info && info.tab && info.tab.actions
-              if (actions && typeof actions.close === 'function') actions.close()
-            } catch (_e) {}
-          }, 3000)
-          return function () { window.clearTimeout(timer) }
-        }, [ready])
-
-        if (!ready) {
-          return h('div', { style: { padding: 12, fontSize: 13, opacity: 0.7 } }, '临时对话已结束')
+        var current = hold.current
+        if (!current.reference) {
+          return h('div', {
+            style: { padding: 14, fontSize: 13, lineHeight: 1.8, opacity: 0.75 },
+          }, '临时对话已结束。点会话头部的「临时」重新开始；这个面板会记住你的位置。')
         }
         return h('div', {
-          ref: rootRef,
           style: { height: '100%', minHeight: 0, display: 'flex', flexDirection: 'column' },
-        }, h(props.SessionProvider, { session: resource.value.reference },
+        }, h(props.SessionProvider, { session: current.reference },
           props.renderSlot(CONVERSATION_SLOT, {})))
       }
 
@@ -279,19 +257,6 @@
           call('/status').then(setStatus).catch(function () {})
         }, [])
 
-        function closeTab(tabId) {
-          try {
-            var target = tabId
-            if (!target && props.ctx.sidebarRight.active) {
-              var tab = props.ctx.sidebarRight.active()
-              if (tab && tab.kind === 'tempchat') target = tab.id
-            }
-            if (target) props.ctx.sidebarRight.close(target)
-          } catch (error) {
-            console.warn('[temp-chat] close tab failed', error)
-          }
-        }
-
         function rollback(sessionId) {
           setActive({ sessionId: null, parentSessionId: null, tabId: null, turns: 0 })
           call('/close', { sessionId: sessionId }).catch(function () {})
@@ -307,59 +272,29 @@
                 turns: value.turns,
                 tabId: null,
               })
-              return call('/rect/get', { parentSessionId: props.sessionId })
-                .then(function (payload) { return payload && payload.rect })
-                .catch(function () { return undefined })
-                .then(function (remote) {
-                  return clampRect(remote || loadRect(props.sessionId), viewportSize())
-                })
-                .then(function (rect) { openWith(value.sessionId, rect) })
+              openWith(value.sessionId)
             })
             .catch(function (error) { window.alert('无法开启临时对话：' + error.message) })
             .then(function () { setBusy(false) })
         }
 
-        function openWith(sessionId, rect) {
-          var address = tempAddress(sessionId, props.sessionId)
-          pendingRect = rect
-          pendingParent = props.sessionId
+        function openWith(sessionId) {
+          var address = tempAddress(props.sessionId)
           try {
-            // 直接在浮动面板里打开：右栏不展开；把矩形一并传过去，支持就一步到位
-            props.ctx.sidebarRight.openResource(address, { destination: 'float', rect: rect })
+            props.ctx.sidebarRight.openResource(address, { destination: 'float' })
           } catch (error) {
             rollback(sessionId)
             throw error
           }
-          var place = function () {
-            try {
-              var tab = props.ctx.sidebarRight.active ? props.ctx.sidebarRight.active() : null
-              if (!tab || tab.kind !== 'tempchat') return false
-              setActive({ tabId: tab.id })
-              if (typeof props.ctx.sidebarRight.float !== 'function') return true
-              // 已浮动时可能是无操作；真正的兜底在正文挂载后写内联样式
-              props.ctx.sidebarRight.float(tab.id, {
-                x: rect.x, y: rect.y, w: rect.w, h: rect.h,
-                width: rect.w, height: rect.h,
-              })
-              return true
-            } catch (_e) {
-              return false
-            }
-          }
-          if (!place()) window.setTimeout(place, 60)
-          window.setTimeout(place, 200)
-          pushRect(props.sessionId, rect)
+          try {
+            var tab = props.ctx.sidebarRight.active ? props.ctx.sidebarRight.active() : null
+            if (tab && tab.kind === 'tempchat') setActive({ tabId: tab.id })
+          } catch (_e) {}
         }
 
         function stop() {
           var sessionId = active.sessionId
-          var tabId = active.tabId
           if (!sessionId) return
-          // 关闭前再记一次真实矩形，防止定时保存刚好错过
-          try {
-            var panel = activeRoot ? panelRect(activeRoot) : null
-            if (panel && active.parentSessionId) pushRect(active.parentSessionId, panel)
-          } catch (_e) {}
           setBusy(true)
           call('/close', { sessionId: sessionId })
             .then(function (result) {
@@ -367,7 +302,7 @@
                 window.alert('关闭未完全成功：' + (result.reason || '未知原因'))
                 return
               }
-              closeTab(tabId)
+              // 面板保留（位置靠它记住），只把里面的会话清掉
               setActive({ sessionId: null, parentSessionId: null, tabId: null, turns: 0 })
             })
             .catch(function (error) { window.alert(String(error.message)) })
@@ -387,6 +322,7 @@
 
       // ── 注册 ──────────────────────────────────────────────────────
       function register(ctx) {
+        pluginCtx = ctx
         // 页面刷新后旧的临时会话可能还在 host 里跑：启动即全部清掉（设计：刷新 = 关闭）
         call('/close-all', {}).then(function (result) {
           if (result && result.total) console.info('[temp-chat] closed orphans on load', result)
@@ -398,34 +334,15 @@
           scope.effect(function () {
             return scope.resources.register({
               protocol: 'tempchat',
+              // 资源只承载"父会话是谁"；真正的临时会话由正文轮询 host 决定，
+              // 这样面板可以常驻，位置由 DSH 的布局自己记住
               async *open(resourceAddress, options) {
-                console.info('[temp-chat] resource open', resourceAddress)
                 var parsed = parseAddress(resourceAddress)
                 if (parsed === undefined) throw new Error('temp-chat: invalid address ' + resourceAddress)
                 var signal = options.signal
                 if (signal.aborted) return
-                // 按普通会话 id retain：传子代理地址会让 UI 把它当子会话而变只读
-                var reference
-                try {
-                  reference = scope.sessions.retain(parsed.sessionId, { source: 'tempChat', signal: signal })
-                } catch (error) {
-                  console.warn('[temp-chat] retain by id failed, falling back to address', error)
-                  reference = scope.sessions.retain({
-                    parentSessionId: parsed.parentSessionId,
-                    childSessionId: parsed.sessionId,
-                    mode: 'unknown',
-                  }, { source: 'tempChat', signal: signal })
-                }
-                try {
-                  console.info('[temp-chat] resource retained', parsed.sessionId)
-                  yield { ok: true, value: { sessionId: parsed.sessionId, reference: reference } }
-                  await untilAbort(signal)
-                } catch (error) {
-                  console.error('[temp-chat] resource failed', error)
-                  throw error
-                } finally {
-                  reference.release()
-                }
+                yield { ok: true, value: { parentSessionId: parsed.parentSessionId } }
+                await untilAbort(signal)
               },
             })
           }, PLUGIN + ': resources')

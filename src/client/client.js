@@ -172,11 +172,14 @@
             disabled: !!bringing,
             onClick: function () { bringBack(mode) },
             style: {
-              padding: '4px 10px', fontSize: 12, lineHeight: '20px',
-              borderRadius: 999, border: '1px solid var(--dsh-border, #ddd)',
-              background: 'var(--dsh-surface, #fff)',
+              padding: '5px 12px', fontSize: 12, lineHeight: '20px',
+              borderRadius: 999,
+              border: '1px solid transparent',
+              background: 'var(--dsh-accent, var(--dsh-color-accent, #2f6fed))',
+              color: '#fff',
+              boxShadow: '0 2px 8px rgba(47,111,237,.25)',
               cursor: bringing ? 'default' : 'pointer',
-              opacity: mine ? 0.6 : 0.9,
+              opacity: mine ? 0.6 : bringing ? 0.75 : 1,
             },
           }, mine ? busyLabel : label)
         }
@@ -186,7 +189,10 @@
           style: { height: '100%', minHeight: 0, display: 'flex', flexDirection: 'column', position: 'relative' },
         },
         h('div', {
-          style: { position: 'absolute', right: 12, top: 52, zIndex: 6, display: 'flex', gap: 6 },
+          style: {
+            position: 'absolute', right: 12, top: 52, zIndex: 6,
+            display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 8,
+          },
         },
         bringButton('raw', '带回原文', '带回中…', '把最后一条回答原样写回主对话（不调模型，最快）'),
         bringButton('summary', '总结并带回', '总结中…', '让模型把这段讨论总结成结论，再写回主对话')),

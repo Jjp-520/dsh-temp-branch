@@ -91,6 +91,13 @@
         var busy = busyState[0]
         var setBusy = busyState[1]
 
+        function rollback(sessionId) {
+          active.sessionId = null
+          active.parentSessionId = null
+          active.turns = 0
+          call('/close', { sessionId: sessionId }).catch(function () {})
+        }
+
         function start(mode) {
           setBusy(true)
           call('/open', { mode: mode })
@@ -101,8 +108,10 @@
               var address = tempAddress(value.sessionId, props.sessionId)
               try {
                 props.ctx.sidebarRight.openResource(address, { destination: 'float' })
-              } catch (_e) {
-                props.ctx.sidebarRight.openResource(address)
+              } catch (error) {
+                // 开出来了但没显示：立刻回滚，别留一个看不见的会话在跑
+                rollback(value.sessionId)
+                throw error
               }
             })
             .catch(function (error) { window.alert('无法开启临时对话：' + error.message) })
@@ -205,7 +214,7 @@
         })
       }
 
-      return { inject: ['slots'], apply: register }
+      return { inject: ['slots', 'sidebarRight'], apply: register }
     },
   })
 })()

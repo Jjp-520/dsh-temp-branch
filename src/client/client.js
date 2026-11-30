@@ -21,6 +21,8 @@
       var activeState = { sessionId: null, parentSessionId: null, tabId: null, turns: 0 }
       var activeRoot = null // 浮动面板里我们的容器，关闭前用它读真实矩形
       var lastSessionId = null // 最近一次渲染会话头部时的 sessionId（给右下角圆圈用）
+      var hostCtx = null // register(ctx) 拿到的宿主上下文；右下角圆圈在 React 之外，只能靠它
+      var opening = false // 圆圈点过一次后先锁住，避免连点开出两个会话
       var listeners = new Set()
       function setActive(patch) {
         activeState = Object.assign({}, activeState, patch)
@@ -309,19 +311,25 @@
 
       function TempCircles() {
         function go(mode) {
-          var parentSessionId = lastSessionId || (pluginCtx ? currentSessionId(pluginCtx) : undefined)
-          if (!pluginCtx || !parentSessionId) {
+          var parentSessionId = lastSessionId || (hostCtx ? currentSessionId(hostCtx) : undefined)
+          if (!hostCtx || !parentSessionId) {
             window.alert('拿不到当前会话：先在左侧选中一个对话，再点这里。')
             return
           }
-          startTempChat(pluginCtx, parentSessionId, mode).catch(function (error) {
-            window.alert('无法开启临时对话：' + error.message)
-          })
+          if (opening) return
+          opening = true
+          Promise.resolve()
+            .then(function () { return startTempChat(hostCtx, parentSessionId, mode) })
+            .catch(function (error) {
+              window.alert('无法开启临时对话：' + (error && error.message ? error.message : error))
+            })
+            .then(function () { opening = false })
         }
         function circle(mode, color, label, title) {
           return h('button', {
             type: 'button',
             title: title,
+            'aria-label': title,
             onClick: function () { go(mode) },
             style: {
               width: 30, height: 30, borderRadius: '50%', border: 'none', padding: 0,
@@ -337,8 +345,8 @@
             pointerEvents: 'none',
           },
         },
-        circle('with-context', '#2f6fed', '带', '带上下文开临时对话'),
-        circle('fresh', '#f59e0b', '空', '不带上下文开临时对话'))
+        circle('with-context', '#2f6fed', '带', '带上下文开临时对话（最近 6 轮）'),
+        circle('fresh', '#f59e0b', '空', '不带上下文，从空对话开始'))
       }
 
       // ── 会话头部按钮 ───────────────────────────────────────────────
@@ -454,6 +462,7 @@
 
       // ── 注册 ──────────────────────────────────────────────────────
       function register(ctx) {
+        hostCtx = ctx // 给 React 之外的浮动圆圈用
         // 页面刷新后旧的临时会话可能还在 host 里跑：启动即全部清掉（设计：刷新 = 关闭）
         call('/close-all', {}).then(function (result) {
           if (result && result.total) console.info('[temp-chat] closed orphans on load', result)

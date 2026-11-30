@@ -310,6 +310,9 @@
       }
 
       function TempCircles() {
+        var active = useActive()
+        // 已经在临时对话里就不再显示入口：两个圆圈只在“主对话”里出现
+        if (active && active.sessionId) return null
         function go(mode) {
           var parentSessionId = lastSessionId || (hostCtx ? currentSessionId(hostCtx) : undefined)
           if (!hostCtx || !parentSessionId) {

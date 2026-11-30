@@ -148,6 +148,7 @@
       function SidebarTab(props) {
         var info = props.useTabInfo()
         var contentId = info && info.tab ? info.tab.contentId : null
+        var rootRef = React.useRef(null)
         var resource = null
         try {
           if (props.useResource && contentId) resource = props.useResource(contentId)
@@ -155,6 +156,33 @@
           console.warn('[temp-chat] resource unavailable', error)
         }
         var ready = !!(resource && resource.value !== undefined)
+
+        // 拖动/缩放结束后，把容器的真实矩形写回父会话的记忆键
+        React.useEffect(function () {
+          if (!ready) return undefined
+          var remember = function () {
+            var el = rootRef.current
+            if (!el) return
+            var parsed = parseAddress(String(contentId))
+            if (!parsed || !parsed.parentSessionId) return
+            var box = el.getBoundingClientRect()
+            if (!box || box.width < 50 || box.height < 50) return
+            saveRect(parsed.parentSessionId, {
+              x: Math.round(box.left),
+              y: Math.round(box.top),
+              w: Math.round(box.width),
+              h: Math.round(box.height),
+            })
+          }
+          window.addEventListener('mouseup', remember)
+          window.addEventListener('pointerup', remember)
+          window.addEventListener('resize', remember)
+          return function () {
+            window.removeEventListener('mouseup', remember)
+            window.removeEventListener('pointerup', remember)
+            window.removeEventListener('resize', remember)
+          }
+        }, [ready, contentId])
 
         // 会话已经不在了（上次崩溃/强退留下的 tab）：3 秒后自动关掉这个空标签
         React.useEffect(function () {
@@ -171,9 +199,11 @@
         if (!ready) {
           return h('div', { style: { padding: 12, fontSize: 13, opacity: 0.7 } }, '临时对话已结束')
         }
-        return h('div', { style: { height: '100%', minHeight: 0, display: 'flex', flexDirection: 'column' } },
-          h(props.SessionProvider, { session: resource.value.reference },
-            props.renderSlot(CONVERSATION_SLOT, {})))
+        return h('div', {
+          ref: rootRef,
+          style: { height: '100%', minHeight: 0, display: 'flex', flexDirection: 'column' },
+        }, h(props.SessionProvider, { session: resource.value.reference },
+          props.renderSlot(CONVERSATION_SLOT, {})))
       }
 
       // ── 会话头部按钮 ───────────────────────────────────────────────

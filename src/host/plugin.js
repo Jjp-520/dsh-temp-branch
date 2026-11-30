@@ -96,10 +96,6 @@ export function apply(ctx, rawConfig = {}) {
     },
     agents: { get: (id) => ctx.get('agents')?.get?.(id) },
     sessions: { get: (id) => ctx.get('sessions')?.get?.(id) },
-    async cancelApprovals(id) {
-      const approval = ctx.get('approval')
-      if (typeof approval?.cancel === 'function') await approval.cancel({ sessionId: id })
-    },
     async busStop(id) {
       if (typeof ctx.parallel === 'function') await ctx.parallel('workspace/session-stop', { sessionId: id })
     },

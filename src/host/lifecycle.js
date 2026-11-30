@@ -3,7 +3,7 @@ import { buildSnapshot } from './context.js'
 
 /**
  * 打开一个临时会话。deps 全部可注入，便于单测：
- * { persistence, readMessages?, agents, sessions, busStop, cancelApprovals, release, detach }
+ * { persistence, readMessages?, seed?, attach?, agents, sessions, busStop, release, detach }
  */
 export async function openTempSession(deps, { parentSessionId, mode, turns, workspaceId }) {
   const sessionId = newTempId()
@@ -45,7 +45,8 @@ export async function openTempSession(deps, { parentSessionId, mode, turns, work
 export async function closeTempSession(deps, sessionId) {
   if (!isTempId(sessionId)) return { closed: false, reason: 'not-temp' }
 
-  await deps.cancelApprovals?.(sessionId)
+  // 没有 approval.cancel 这种接口：审批挂在回合的 signal 上，
+  // 停回合本身就是取消挂起审批的方式（中止的 signal 会得到 'cancelled'）。
   await deps.busStop?.(sessionId)
   await deps.release?.(sessionId)
   await deps.detach?.(sessionId)

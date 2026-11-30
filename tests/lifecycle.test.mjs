@@ -48,10 +48,10 @@ test('open fresh seeds nothing', async () => {
   assert.deepEqual(d.created[0].seed, [])
 })
 
-test('close cancels approvals, stops, releases', async () => {
+test('close stops the turn first, then releases (approvals die with the turn signal)', async () => {
   const d = deps()
   assert.deepEqual(await closeTempSession(d, 'tchat_x'), { closed: true })
-  assert.deepEqual(d.calls.map((c) => c[0]), ['cancel', 'stop', 'release', 'detach'])
+  assert.deepEqual(d.calls.map((c) => c[0]), ['stop', 'release', 'detach'])
 })
 
 test('close reports failure when the session is still held', async () => {
@@ -87,12 +87,13 @@ test('open with context seeds the new session', async () => {
 })
 
 test('a failed seed closes the session and rethrows', async () => {
-  const closed = []
+  const stopped = []
   const d = deps({
     readMessages: () => [{ role: 'user', text: 'u1' }],
     seed: async () => { throw new Error('append rejected') },
-    cancelApprovals: async (id) => closed.push(id),
+    busStop: async (id) => stopped.push(id),
   })
   await assert.rejects(() => openTempSession(d, { parentSessionId: 's1', mode: 'with-context', turns: 6 }), /append rejected/)
-  assert.equal(closed.length, 1)
+  assert.equal(stopped.length, 1)
 })
+

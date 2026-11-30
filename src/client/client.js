@@ -79,7 +79,17 @@
       function SidebarTab(props) {
         var info = props.useTabInfo()
         var resource = props.useResource('tempchat')(info.tab.contentId)
-        if (!resource || resource.value === undefined) return null
+        var ready = resource && resource.value !== undefined
+        console.info('[temp-chat] tab body', {
+          contentId: info.tab && info.tab.contentId,
+          keys: resource ? Object.keys(resource) : null,
+          ready: ready,
+          hasSessionProvider: typeof props.SessionProvider,
+          hasRenderSlot: typeof props.renderSlot,
+        })
+        if (!ready) {
+          return h('div', { style: { padding: 12, fontSize: 13, opacity: 0.75 } }, '临时对话加载中…')
+        }
         return h('div', { style: { height: '100%', minHeight: 0, display: 'flex', flexDirection: 'column' } },
           h(props.SessionProvider, { session: resource.value.reference },
             props.renderSlot(CONVERSATION_SLOT, {})))
@@ -108,6 +118,7 @@
               var address = tempAddress(value.sessionId, props.sessionId)
               try {
                 props.ctx.sidebarRight.openResource(address, { destination: 'float' })
+                console.info('[temp-chat] openResource ok', address)
               } catch (error) {
                 // 开出来了但没显示：立刻回滚，别留一个看不见的会话在跑
                 rollback(value.sessionId)
@@ -155,6 +166,7 @@
             return scope.resources.register({
               protocol: 'tempchat',
               async *open(resourceAddress, options) {
+                console.info('[temp-chat] resource open', resourceAddress)
                 var parsed = parseAddress(resourceAddress)
                 if (parsed === undefined) throw new Error('temp-chat: invalid address ' + resourceAddress)
                 var signal = options.signal
@@ -165,8 +177,12 @@
                   mode: 'unknown',
                 }, { source: 'tempChat', signal: signal })
                 try {
+                  console.info('[temp-chat] resource retained', parsed.sessionId)
                   yield { ok: true, value: { sessionId: parsed.sessionId, reference: reference } }
                   await untilAbort(signal)
+                } catch (error) {
+                  console.error('[temp-chat] resource failed', error)
+                  throw error
                 } finally {
                   reference.release()
                 }
@@ -175,7 +191,7 @@
           }, PLUGIN + ': resources')
 
           scope.effect(function () {
-            return scope.sidebarRightTabs.register({
+            var dispose = scope.sidebarRightTabs.register({
               id: PLUGIN,
               kind: 'tempchat',
               patterns: [ADDRESS + '**'],
@@ -183,6 +199,8 @@
               canOpen: function (address) { return parseAddress(address) !== undefined },
               title: function () { return '临时对话' },
             })
+            console.info('[temp-chat] tab type registered')
+            return dispose
           }, PLUGIN + ': tab type')
 
           scope.effect(function () {

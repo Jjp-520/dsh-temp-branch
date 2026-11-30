@@ -3,7 +3,7 @@ import { installIsolationB } from './isolation-b.js'
 import { openTempSession, closeTempSession } from './lifecycle.js'
 import { createHandlers } from './rpc.js'
 import { releaseSession } from './release.js'
-import { toTextMessages } from './messages.js'
+import { toTextMessages, userMessagePayload } from './messages.js'
 import { formatContextBlock } from './context.js'
 import { chooseBringBack } from './bringback.js'
 import { buildSummaryPrompt } from './summarize.js'
@@ -139,7 +139,7 @@ export function apply(ctx, rawConfig = {}) {
       }
       session.append(
         'user/message',
-        { role: 'user', content: [{ type: 'text', text }], source: { kind: 'user' } },
+        userMessagePayload(text),
         { surfaceOp: 'append' },
       )
     },
@@ -268,7 +268,7 @@ export function apply(ctx, rawConfig = {}) {
       if (typeof parent.append !== 'function') throw new Error('主会话不可写')
       parent.append(
         'user/message',
-        { role: 'user', content: [{ type: 'text', text }], source: { kind: 'user' } },
+        userMessagePayload(text),
         { surfaceOp: 'append' },
       )
       ctx.logger?.info?.(`[temp-chat] brought back ${text.length} chars into ${parentSessionId} (${picked.mode})`)

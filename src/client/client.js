@@ -135,55 +135,36 @@
           return function () { window.clearTimeout(timer) }
         }, [ready])
 
-        var failure = resource && resource.failure
-        var statusLine = 'temp-chat · ready=' + (ready ? '1' : '0')
-          + ' · provider=' + (typeof props.SessionProvider)
-          + ' · renderSlot=' + (typeof props.renderSlot)
-          + (failure ? ' · err=' + JSON.stringify(failure) : '')
-          + (contentId ? ' · id=' + String(contentId).slice(-24) : ' · id=null')
-
         if (!ready) {
-          return h('div', { style: { padding: 12, fontSize: 12, lineHeight: 1.8 } },
-            h('div', { style: { opacity: 0.6, marginBottom: 6 } }, statusLine),
-            h('div', { style: { opacity: 0.85 } }, '临时对话未就绪。'))
+          return h('div', { style: { padding: 12, fontSize: 13, opacity: 0.7 } }, '临时对话已结束')
         }
         var parsedAddress = parseAddress(String(contentId || ''))
-        var bringState = React.useState(false)
-        var bringing = bringState[0]
-        var setBringing = bringState[1]
 
         function bringBack() {
-          if (bringing) return
-          setBringing(true)
+          var sessionId = resource.value.sessionId
           call('/bring-back', {
             parentSessionId: parsedAddress && parsedAddress.parentSessionId,
-            sessionId: resource.value.sessionId,
+            sessionId: sessionId,
           })
-            .then(function (value) {
-              window.alert('已把结论带回主对话' + (value && value.mode === 'summary' ? '（模型总结版）' : '') + '。')
-            })
+            .then(function () { window.alert('已把最后一条回答带回主对话。') })
             .catch(function (error) { window.alert('带回失败：' + error.message) })
-            .then(function () { setBringing(false) })
         }
 
         return h('div', {
           ref: rootRef,
           style: { height: '100%', minHeight: 0, display: 'flex', flexDirection: 'column', position: 'relative' },
         },
-        h('div', { style: { padding: '2px 8px', fontSize: 11, opacity: 0.55, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } },
-          statusLine + ' · session=' + String(resource.value.sessionId || '').slice(-12)),
         h('button', {
           type: 'button',
-          title: '让模型把这段讨论总结成结论，再写回主对话',
-          disabled: bringing,
+          title: '把临时对话里最后一条回答写回主对话',
           onClick: bringBack,
           style: {
             position: 'absolute', right: 12, top: 52, zIndex: 6,
             padding: '4px 10px', fontSize: 12, lineHeight: '20px',
             borderRadius: 999, border: '1px solid var(--dsh-border, #ddd)',
-            background: 'var(--dsh-surface, #fff)', cursor: bringing ? 'default' : 'pointer', opacity: bringing ? 0.6 : 0.9,
+            background: 'var(--dsh-surface, #fff)', cursor: 'pointer', opacity: 0.9,
           },
-        }, bringing ? '总结中…' : '总结并带回'),
+        }, '带回'),
         h(props.SessionProvider, { session: resource.value.reference },
           props.renderSlot(CONVERSATION_SLOT, {})))
       }
@@ -312,22 +293,17 @@
                 if (parsed === undefined) throw new Error('temp-chat: invalid address ' + resourceAddress)
                 var signal = options.signal
                 if (signal.aborted) return
-                // 按普通会话 id retain。不要回落到子代理地址：
-                // 那条路会让 UI 把它当子会话，输入框变只读（表现就是"没有聊天框"）。
-                var reference = null
-                var lastError = null
-                for (var attempt = 0; attempt < 6 && reference === null; attempt += 1) {
-                  try {
-                    reference = scope.sessions.retain(parsed.sessionId, { source: 'tempChat', signal: signal })
-                  } catch (error) {
-                    lastError = error
-                    if (signal.aborted) return
-                    await new Promise(function (resolve) { window.setTimeout(resolve, 150) })
-                  }
-                }
-                if (reference === null) {
-                  console.error('[temp-chat] retain failed', lastError)
-                  throw lastError ?? new Error('无法打开临时会话')
+                // 按普通会话 id retain：传子代理地址会让 UI 把它当子会话而变只读
+                var reference
+                try {
+                  reference = scope.sessions.retain(parsed.sessionId, { source: 'tempChat', signal: signal })
+                } catch (error) {
+                  console.warn('[temp-chat] retain by id failed, falling back to address', error)
+                  reference = scope.sessions.retain({
+                    parentSessionId: parsed.parentSessionId,
+                    childSessionId: parsed.sessionId,
+                    mode: 'unknown',
+                  }, { source: 'tempChat', signal: signal })
                 }
                 try {
                   console.info('[temp-chat] resource retained', parsed.sessionId)

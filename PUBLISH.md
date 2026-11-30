@@ -164,6 +164,7 @@ category: session
 description:
   en: "Opens a throwaway side conversation in the right sidebar: hidden from the session list, deleted when closed, and its conclusion can be carried back into the main conversation."
   zh: 在右侧栏开一个可丢弃的临时对话：不进会话列表，关闭即删除，可一键把结论带回主对话。
+icon: https://raw.githubusercontent.com/Jjp-520/dsh-temp-branch/main/assets/icon-180.png
 ```
 
 几条硬规矩（都是 CI 直接判红叉的）：
@@ -173,7 +174,7 @@ description:
 - `category` 只能取这些值之一：`agi ui usage theme model identity session memory tools wsl browser vision voice docs skill workflow git notify dev security remote market fun`；
 - 文件里**不要写注释**，注释会变成条目数据的一部分；
 - 只改自己这一个文件，别动别人的条目；
-- 可选字段 `icon`（必须是 GitHub 图床上的 **png/jpg/jpeg/webp**，矢量图不收；所以要先把 `icon.svg` 转一张 180×180 PNG 放进 `assets/`）和 `tarball`（本插件能从源码装，不需要它）。
+- 可选字段 `icon`（必须是 GitHub 图床上的 **png/jpg/jpeg/webp**，矢量图不收；本仓库的 `assets/icon-180.png` 已生成并推送，直接用上面那行即可）和 `tarball`（本插件能从源码装，不需要它）。
 
 ### 10.3 提 PR 的两种方式
 
@@ -201,7 +202,7 @@ node scripts/generate-readme.mjs   # 跑的就是 CI 的条目校验，非零退
 dsh plugin --profile desktop add github:Jjp-520/dsh-temp-branch
 ```
 
-以后发了 npm 包（第 9 节），把条目补一个 `npm: dsh-temp-branch` 字段，市场就会显示版本号并在升级时提示。
+以后发了 npm 包（第 9 节），**条目里什么都不用改**：目录会从 registry 自动把包和仓库关联起来（前提是包的 `repository` 字段指回本仓库），随后市场才有下载量和版本号。注意条目里**不能**手写 `npm:` 字段——那是未定义键，校验会直接拒（"unknown field"）。
 
 ---
 

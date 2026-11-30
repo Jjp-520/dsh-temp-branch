@@ -1,6 +1,6 @@
 {
   "name": "dsh-temp-branch",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "A throwaway branch of the current DSH conversation in the right sidebar: not listed, deleted on close, with bring-back into the main conversation.",
   "type": "module",
   "license": "MIT",

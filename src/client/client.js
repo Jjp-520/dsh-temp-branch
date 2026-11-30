@@ -278,8 +278,8 @@
           var address = tempAddress(sessionId, props.sessionId)
           try {
             // 先打开（此时是停靠态），紧接着 float 成指定矩形——float 才接受矩形
-            // 直接以浮动方式打开：右栏不展开（代价是无法指定初始位置）
-            props.ctx.sidebarRight.openResource(address, { destination: 'float' })
+            // 停靠打开后再 float：这是唯一能指定位置与大小的路径（代价：右栏会展开一下）
+            props.ctx.sidebarRight.openResource(address)
           } catch (error) {
             rollback(sessionId)
             throw error

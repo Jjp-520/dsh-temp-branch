@@ -120,10 +120,19 @@ export function apply(ctx, rawConfig = {}) {
     },
   }
 
+  const live = new Map() // 父会话 id → 当前临时会话 id（单实例约束）
+
   const handlers = createHandlers({
     open: async ({ mode, turns, parentSessionId }) => {
       if (!state.ready) throw new Error(state.reason ?? 'temp chat is not ready')
       const parent = parentSessionId ?? ctx.get('sessionController')?.activeSessionId?.() ?? undefined
+      if (parent) {
+        const existing = live.get(parent)
+        if (existing && ctx.get('sessions')?.get?.(existing) !== undefined) {
+          return { sessionId: existing, turns: 0, reused: true }
+        }
+        if (existing) live.delete(parent)
+      }
       const workspace = workspaceFor(parent)
       const result = await openTempSession(
         {
@@ -133,11 +142,15 @@ export function apply(ctx, rawConfig = {}) {
         { parentSessionId: parent, mode, turns, workspaceId: workspaceIdOf(workspace) },
       )
       ctx.logger?.info?.(`[temp-chat] opened ${result.sessionId} (${mode}, turns=${result.turns})`)
+      if (parent) live.set(parent, result.sessionId)
       return result
     },
     close: async (sessionId) => {
       const result = await closeTempSession(deps, sessionId)
       if (result.closed) {
+        for (const [parent, id] of live) {
+          if (id === sessionId) live.delete(parent)
+        }
         const removed = removeSessionFiles(dshHome(), sessionId)
         ctx.logger?.info?.(`[temp-chat] closed ${sessionId} (files removed: ${removed.length})`)
       } else {

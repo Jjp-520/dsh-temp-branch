@@ -17,7 +17,23 @@
       var React = require('react')
       var h = React.createElement
 
-      var active = { sessionId: null, parentSessionId: null, turns: 0 }
+      // 当前临时会话（每个父会话只允许一个），用订阅让按钮与面板同步刷新
+      var activeState = { sessionId: null, parentSessionId: null, tabId: null, turns: 0 }
+      var listeners = new Set()
+      function setActive(patch) {
+        activeState = Object.assign({}, activeState, patch)
+        listeners.forEach(function (notify) { try { notify() } catch (_e) {} })
+      }
+      function useActive() {
+        var pair = React.useState(0)
+        var bump = pair[1]
+        React.useEffect(function () {
+          var notify = function () { bump(function (n) { return n + 1 }) }
+          listeners.add(notify)
+          return function () { listeners.delete(notify) }
+        }, [])
+        return activeState
+      }
 
       // ── 资源地址 ──────────────────────────────────────────────────
       function tempAddress(sessionId, parentSessionId) {
@@ -101,63 +117,84 @@
 
       // ── 会话头部按钮 ───────────────────────────────────────────────
       function TempButton(props) {
+        var active = useActive()
         var busyState = React.useState(false)
         var busy = busyState[0]
         var setBusy = busyState[1]
+        var mine = active.parentSessionId === props.sessionId || (!active.parentSessionId && !!active.sessionId)
+
+        function closeTab(tabId) {
+          try {
+            var target = tabId
+            if (!target && props.ctx.sidebarRight.active) {
+              var tab = props.ctx.sidebarRight.active()
+              if (tab && tab.kind === 'tempchat') target = tab.id
+            }
+            if (target) props.ctx.sidebarRight.close(target)
+          } catch (error) {
+            console.warn('[temp-chat] close tab failed', error)
+          }
+        }
 
         function rollback(sessionId) {
-          active.sessionId = null
-          active.parentSessionId = null
-          active.turns = 0
+          setActive({ sessionId: null, parentSessionId: null, tabId: null, turns: 0 })
           call('/close', { sessionId: sessionId }).catch(function () {})
         }
 
-        function start(mode) {
+        function start() {
           setBusy(true)
-          call('/open', { mode: mode, parentSessionId: props.sessionId })
+          call('/open', { mode: 'with-context', parentSessionId: props.sessionId })
             .then(function (value) {
-              active.sessionId = value.sessionId
-              active.parentSessionId = props.sessionId
-              active.turns = value.turns
+              setActive({
+                sessionId: value.sessionId,
+                parentSessionId: props.sessionId,
+                turns: value.turns,
+                tabId: null,
+              })
               var address = tempAddress(value.sessionId, props.sessionId)
               try {
                 props.ctx.sidebarRight.openResource(address, { destination: 'float' })
-                console.info('[temp-chat] openResource ok', address)
               } catch (error) {
-                // 开出来了但没显示：立刻回滚，别留一个看不见的会话在跑
                 rollback(value.sessionId)
                 throw error
               }
+              // 记下标签 id，关闭时能精确关掉它
+              window.setTimeout(function () {
+                try {
+                  var tab = props.ctx.sidebarRight.active ? props.ctx.sidebarRight.active() : null
+                  if (tab && tab.kind === 'tempchat') setActive({ tabId: tab.id })
+                } catch (_e) {}
+              }, 300)
             })
             .catch(function (error) { window.alert('无法开启临时对话：' + error.message) })
             .then(function () { setBusy(false) })
         }
 
-        function onClick() {
-          console.info('[temp-chat] click', active.sessionId)
-          if (active.sessionId) {
-            if (!window.confirm('关闭当前临时对话？关闭后不留记录。')) return
-            call('/close', { sessionId: active.sessionId })
-              .then(function (result) {
-                if (result.closed) active.sessionId = null
-                else window.alert('关闭未完全成功：' + (result.reason || '未知原因'))
-              })
-              .catch(function (error) { window.alert(String(error.message)) })
-            return
-          }
-          var withContext = window.confirm(
-            '开启临时对话？\n\n确定 = 带上下文（最近 6 轮）\n取消 = 不带上下文',
-          )
-          start(withContext ? 'with-context' : 'fresh')
+        function stop() {
+          var sessionId = active.sessionId
+          var tabId = active.tabId
+          if (!sessionId) return
+          setBusy(true)
+          call('/close', { sessionId: sessionId })
+            .then(function (result) {
+              if (!result.closed) {
+                window.alert('关闭未完全成功：' + (result.reason || '未知原因'))
+                return
+              }
+              closeTab(tabId)
+              setActive({ sessionId: null, parentSessionId: null, tabId: null, turns: 0 })
+            })
+            .catch(function (error) { window.alert(String(error.message)) })
+            .then(function () { setBusy(false) })
         }
 
         return h('button', {
           type: 'button',
           className: 'dsh-temp-chat-btn',
           disabled: busy,
-          title: '开一个不进侧栏、关闭即销毁的临时对话',
-          onClick: onClick,
-        }, active.sessionId ? '关闭临时' : '临时')
+          title: mine ? '关闭并丢弃这段临时对话' : '开一个不进侧栏、关闭即销毁的临时对话',
+          onClick: function () { mine ? stop() : start() },
+        }, mine ? '关闭临时' : '临时')
       }
 
       // ── 注册 ──────────────────────────────────────────────────────

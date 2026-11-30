@@ -119,6 +119,16 @@
               try {
                 props.ctx.sidebarRight.openResource(address, { destination: 'float' })
                 console.info('[temp-chat] openResource ok', address)
+                window.setTimeout(function () {
+                  try {
+                    var tab = props.ctx.sidebarRight.active ? props.ctx.sidebarRight.active() : null
+                    window.alert('诊断：当前活动标签 = ' + JSON.stringify(tab && {
+                      id: tab.id, kind: tab.kind, contentId: tab.contentId, title: tab.title,
+                    }))
+                  } catch (error) {
+                    window.alert('诊断失败：' + error.message)
+                  }
+                }, 800)
               } catch (error) {
                 // 开出来了但没显示：立刻回滚，别留一个看不见的会话在跑
                 rollback(value.sessionId)
@@ -162,6 +172,7 @@
 
         // 资源 + 右栏 tab：等服务就绪再注册（缺 inject 会静默不执行，这是第一版的坑）
         ctx.inject(['resources', 'sidebarRightTabs', 'sessions', 'slots'], function (scope) {
+          try {
           scope.effect(function () {
             return scope.resources.register({
               protocol: 'tempchat',
@@ -218,6 +229,10 @@
               return scope.slots.register({ name: CONVERSATION_SLOT }, ConversationPanel)
             })
           }, PLUGIN + ': conversation slot')
+          } catch (error) {
+            console.error('[temp-chat] 注册失败', error)
+            window.alert('[temp-chat] 注册失败：' + (error && error.message))
+          }
         })
 
         ctx.inject(['conversation'], function (scope) {

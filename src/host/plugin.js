@@ -225,12 +225,22 @@ export function apply(ctx, rawConfig = {}) {
       if (!temp || !parent) throw new Error('会话不可用（可能已关闭）')
       const text = formatBringBack(pickLastAssistant(toTextMessages(temp.deriveMessages())))
       if (!text) throw new Error('还没有可带回的回答')
-      if (typeof parent.append !== 'function') throw new Error('主会话不可写')
-      parent.append(
-        'user/message',
-        { role: 'user', content: [{ type: 'text', text }], source: { kind: 'user' } },
-        { surfaceOp: 'append' },
-      )
+
+      // 用 prompt 而不是 append：append 只写日志、不跑模型，主对话不会回话
+      const controller = ctx.get('sessionController')
+      if (controller && typeof controller.prompt === 'function') {
+        await controller.prompt(
+          { sessionId: parentSessionId, content: [{ type: 'text', text }] },
+          AbortSignal.timeout(20000),
+        )
+      } else {
+        if (typeof parent.append !== 'function') throw new Error('主会话不可写')
+        parent.append(
+          'user/message',
+          { role: 'user', content: [{ type: 'text', text }], source: { kind: 'user' } },
+          { surfaceOp: 'append' },
+        )
+      }
       ctx.logger?.info?.(`[temp-chat] brought back ${text.length} chars into ${parentSessionId}`)
       return { ok: true, length: text.length }
     })

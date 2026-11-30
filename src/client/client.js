@@ -20,9 +20,6 @@
       // 当前临时会话（每个父会话只允许一个），用订阅让按钮与面板同步刷新
       var activeState = { sessionId: null, parentSessionId: null, tabId: null, turns: 0 }
       var activeRoot = null // 浮动面板里我们的容器，关闭前用它读真实矩形
-      var lastSessionId = null // 最近一次渲染会话头部时的 sessionId（给右下角圆圈用）
-      var hostCtx = null // register(ctx) 拿到的宿主上下文；右下角圆圈在 React 之外，只能靠它
-      var opening = false // 圆圈点过一次后先锁住，避免连点开出两个会话
       var listeners = new Set()
       function setActive(patch) {
         activeState = Object.assign({}, activeState, patch)
@@ -203,157 +200,8 @@
           props.renderSlot(CONVERSATION_SLOT, {})))
       }
 
-      // ── 开启前的模式选择（独立 DOM 弹层，不走 React，避免被头部裁切）──
-      function askTempMode() {
-        return new Promise(function (resolve) {
-          var overlay = document.createElement('div')
-          overlay.setAttribute('data-temp-chat-dialog', '1')
-          overlay.style.cssText = 'position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;'
-            + 'justify-content:center;background:rgba(0,0,0,.28);'
-
-          var card = document.createElement('div')
-          card.style.cssText = 'position:relative;min-width:300px;max-width:380px;padding:16px;border-radius:12px;'
-            + 'background:var(--dsh-surface,#fff);color:inherit;box-shadow:0 12px 40px rgba(0,0,0,.25);'
-            + 'font-size:13px;line-height:1.7;'
-
-          var title = document.createElement('div')
-          title.textContent = '开启临时对话'
-          title.style.cssText = 'font-weight:600;font-size:14px;margin-bottom:6px;'
-
-          var desc = document.createElement('div')
-          desc.textContent = '要把当前对话最近 6 轮作为上下文带进去吗？'
-          desc.style.cssText = 'opacity:.7;margin-bottom:12px;'
-
-          function close(value) {
-            document.removeEventListener('keydown', onKey)
-            overlay.remove()
-            resolve(value)
-          }
-          function makeButton(label, value, primary) {
-            var button = document.createElement('button')
-            button.type = 'button'
-            button.textContent = label
-            button.style.cssText = 'display:block;width:100%;margin:6px 0;padding:8px 10px;border-radius:8px;'
-              + 'cursor:pointer;font-size:13px;'
-              + (primary
-                ? 'border:none;background:#2f6fed;color:#fff;'
-                : 'border:1px solid var(--dsh-border,#ddd);background:transparent;color:inherit;')
-            button.addEventListener('click', function () { close(value) })
-            return button
-          }
-          function onKey(event) {
-            if (event.key === 'Escape') close(null)
-          }
-
-          var closeX = document.createElement('button')
-          closeX.type = 'button'
-          closeX.textContent = '×'
-          closeX.setAttribute('aria-label', '关闭')
-          closeX.style.cssText = 'position:absolute;top:6px;right:10px;border:none;background:transparent;'
-            + 'font-size:18px;line-height:1;cursor:pointer;color:inherit;opacity:.6;'
-          closeX.addEventListener('click', function () { close(null) })
-
-          card.appendChild(title)
-          card.appendChild(desc)
-          card.appendChild(makeButton('是，带上上下文（最近 6 轮）', 'with-context', true))
-          card.appendChild(makeButton('否，从空对话开始', 'fresh', false))
-          card.appendChild(makeButton('取消', null, false))
-          card.appendChild(closeX)
-
-          overlay.addEventListener('click', function (event) {
-            if (event.target === overlay) close(null)
-          })
-          document.addEventListener('keydown', onKey)
-          overlay.appendChild(card)
-          document.body.appendChild(overlay)
-        })
-      }
-
-      // ── 输入框旁的圆形入口（原型）──────────────────────────────────
-      function startTempChat(ctx, parentSessionId, mode) {
-        return call('/open', { mode: mode, parentSessionId: parentSessionId }).then(function (value) {
-          setActive({
-            sessionId: value.sessionId,
-            parentSessionId: parentSessionId,
-            turns: value.turns,
-            tabId: null,
-          })
-          var address = tempAddress(value.sessionId, parentSessionId)
-          var tab = null
-          try {
-            ctx.sidebarRight.openResource(address)
-            tab = ctx.sidebarRight.active ? ctx.sidebarRight.active() : null
-          } catch (error) {
-            setActive({ sessionId: null, parentSessionId: null, tabId: null, turns: 0 })
-            call('/close', { sessionId: value.sessionId }).catch(function () {})
-            throw error
-          }
-          if (tab && tab.kind === 'tempchat') setActive({ tabId: tab.id })
-          return value
-        })
-      }
-
-      // 从会话列表里找"当前正在看"的会话（官方插件用的同一招）
-      function currentSessionId(ctx) {
-        try {
-          var snapshot = ctx.sessions.list.getSnapshot()
-          var byId = snapshot && snapshot.byId
-          if (!byId) return undefined
-          var ids = Object.keys(byId).filter(function (id) {
-            var row = byId[id]
-            return row && row.retainedBy && row.retainedBy.mainView > 0
-          })
-          return ids.length === 1 ? ids[0] : undefined
-        } catch (_e) {
-          return undefined
-        }
-      }
-
-      function TempCircles() {
-        var active = useActive()
-        // 已经在临时对话里就不再显示入口：两个圆圈只在“主对话”里出现
-        if (active && active.sessionId) return null
-        function go(mode) {
-          var parentSessionId = lastSessionId || (hostCtx ? currentSessionId(hostCtx) : undefined)
-          if (!hostCtx || !parentSessionId) {
-            window.alert('拿不到当前会话：先在左侧选中一个对话，再点这里。')
-            return
-          }
-          if (opening) return
-          opening = true
-          Promise.resolve()
-            .then(function () { return startTempChat(hostCtx, parentSessionId, mode) })
-            .catch(function (error) {
-              window.alert('无法开启临时对话：' + (error && error.message ? error.message : error))
-            })
-            .then(function () { opening = false })
-        }
-        function circle(mode, color, label, title) {
-          return h('button', {
-            type: 'button',
-            title: title,
-            'aria-label': title,
-            onClick: function () { go(mode) },
-            style: {
-              width: 30, height: 30, borderRadius: '50%', border: 'none', padding: 0,
-              background: color, color: '#fff', fontSize: 11, lineHeight: '30px', textAlign: 'center',
-              cursor: 'pointer', boxShadow: '0 2px 6px rgba(0,0,0,.18)', pointerEvents: 'auto',
-            },
-          }, label)
-        }
-        return h('div', {
-          style: {
-            position: 'fixed', right: 10, bottom: '176px', zIndex: 10000,
-            display: 'flex', flexDirection: 'row', gap: 8, alignItems: 'center',
-            pointerEvents: 'none',
-          },
-        },
-        circle('with-context', '#2f6fed', '带', '带上下文开临时对话（最近 6 轮）'),
-        circle('fresh', '#f59e0b', '空', '不带上下文，从空对话开始'))
-      }
-
       // ── 会话头部按钮 ───────────────────────────────────────────────
-      function TempButton(props) {
+      function TempActions(props) {
         var active = useActive()
         var busyState = React.useState(false)
         var busy = busyState[0]
@@ -362,7 +210,6 @@
         var status = statusState[0]
         var setStatus = statusState[1]
         var mine = active.parentSessionId === props.sessionId || (!active.parentSessionId && !!active.sessionId)
-        lastSessionId = props.sessionId
 
         React.useEffect(function () {
           call('/status').then(setStatus).catch(function () {})
@@ -447,25 +294,48 @@
             .then(function () { setBusy(false) })
         }
 
-        return h('button', {
-          type: 'button',
-          className: 'dsh-temp-chat-btn',
-          disabled: busy || !status.ready,
-          title: status.ready
-            ? (mine ? '关闭并丢弃这段临时对话' : '开一个不进侧栏、关闭即销毁的临时对话')
-            : ('临时对话不可用：' + (status.reason || '未就绪')),
-          onClick: function () {
-            if (mine) { stop(); return }
-            askTempMode().then(function (mode) {
-              if (mode) start(mode)
-            })
-          },
-        }, status.ready ? (mine ? '关闭临时' : '临时') : '临时（不可用）')
+        function round(kind, color, label, title, onClick) {
+          // 会话头部空间小：26px 圆、无边框、带一点投影
+          return h('button', {
+            type: 'button',
+            className: 'dsh-temp-chat-' + kind,
+            title: title,
+            'aria-label': title,
+            disabled: busy || !status.ready,
+            onClick: onClick,
+            style: {
+              width: 26, height: 26, borderRadius: '50%', border: 'none', padding: 0,
+              background: color, color: '#fff',
+              fontSize: kind === 'exit' ? 15 : 11,
+              lineHeight: '26px', textAlign: 'center',
+              cursor: busy || !status.ready ? 'default' : 'pointer',
+              opacity: busy || !status.ready ? 0.55 : 1,
+              boxShadow: '0 1px 3px rgba(0,0,0,.18)',
+              flex: '0 0 auto',
+            },
+          }, label)
+        }
+
+        // 已经在临时对话里：只留一个红色 ×（退出）
+        if (mine) {
+          return h('div', { style: { display: 'flex', alignItems: 'center', gap: 6 } },
+            round('exit', '#dc2626', '×', status.ready
+              ? '退出临时对话（丢弃这段旁支）'
+              : ('临时对话不可用：' + (status.reason || '未就绪')), stop))
+        }
+
+        // 平时：蓝＝带上下文，黄＝空对话
+        return h('div', { style: { display: 'flex', alignItems: 'center', gap: 6 } },
+          round('ctx', '#2f6fed', '带', status.ready
+            ? '带上下文开临时对话（最近 6 轮）'
+            : ('临时对话不可用：' + (status.reason || '未就绪')), function () { start('with-context') }),
+          round('fresh', '#f59e0b', '空', status.ready
+            ? '不带上下文，从空对话开始'
+            : ('临时对话不可用：' + (status.reason || '未就绪')), function () { start('fresh') }))
       }
 
       // ── 注册 ──────────────────────────────────────────────────────
       function register(ctx) {
-        hostCtx = ctx // 给 React 之外的浮动圆圈用
         // 页面刷新后旧的临时会话可能还在 host 里跑：启动即全部清掉（设计：刷新 = 关闭）
         call('/close-all', {}).then(function (result) {
           if (result && result.total) console.info('[temp-chat] closed orphans on load', result)
@@ -573,19 +443,9 @@
               id: PLUGIN + '-button',
               order: -10,
               inject: function (sessionId) { return { sessionId: sessionId, ctx: ctx } },
-            }, TempButton)
+            }, TempActions)
           }, PLUGIN + ': header button')
 
-          // 输入框旁的圆形入口（原型）：横向排在右下角，每日推文按钮上方
-          scope.effect(function () {
-            return scope.slots.inject('shell.overlay', function () {
-              return scope.slots.register({
-                name: 'shell.overlay',
-                id: PLUGIN + '-circles',
-                order: 110,
-              }, TempCircles)
-            })
-          }, PLUGIN + ': floating circles')
         })
       }
 

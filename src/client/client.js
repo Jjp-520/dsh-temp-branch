@@ -205,7 +205,10 @@
           call('/close', { sessionId: sessionId })
             .then(function (result) {
               if (!result.closed) {
-                window.alert('关闭未完全成功：' + (result.reason || '未知原因'))
+                var stopped = result.steps && result.steps.stopped
+                window.alert(stopped
+                  ? '会话已停止，但没有完全释放：' + (result.reason || '未知原因') + '\n重启 DSH 后会清理干净。'
+                  : '关闭未完成：' + (result.reason || '未知原因'))
                 return
               }
               closeTab(tabId)

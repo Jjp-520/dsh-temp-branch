@@ -50,8 +50,27 @@ test('open fresh seeds nothing', async () => {
 
 test('close stops the turn first, then releases (approvals die with the turn signal)', async () => {
   const d = deps()
-  assert.deepEqual(await closeTempSession(d, 'tchat_x'), { closed: true })
+  const r = await closeTempSession(d, 'tchat_x')
+  assert.equal(r.closed, true)
+  assert.deepEqual(r.steps, { stopped: true, released: true, detached: true })
   assert.deepEqual(d.calls.map((c) => c[0]), ['stop', 'release', 'detach'])
+})
+
+test('a failing release still runs detach and reports a partial close', async () => {
+  const d = deps({ release: async () => { throw new Error('release blew up') } })
+  const r = await closeTempSession(d, 'tchat_x')
+  assert.equal(r.closed, false)
+  assert.deepEqual(r.steps, { stopped: true, released: false, detached: true })
+  assert.match(r.reason, /release/)
+  assert.deepEqual(d.calls.map((c) => c[0]), ['stop', 'detach'])
+})
+
+test('a failing stop still attempts release', async () => {
+  const d = deps({ busStop: async () => { throw new Error('stop blew up') } })
+  const r = await closeTempSession(d, 'tchat_x')
+  assert.equal(r.steps.stopped, false)
+  assert.equal(r.steps.released, true)
+  assert.equal(r.closed, false)
 })
 
 test('close reports failure when the session is still held', async () => {

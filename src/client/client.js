@@ -197,11 +197,18 @@
                 if (parsed === undefined) throw new Error('temp-chat: invalid address ' + resourceAddress)
                 var signal = options.signal
                 if (signal.aborted) return
-                var reference = scope.sessions.retain({
-                  parentSessionId: parsed.parentSessionId,
-                  childSessionId: parsed.sessionId,
-                  mode: 'unknown',
-                }, { source: 'tempChat', signal: signal })
+                // 按普通会话 id retain：传子代理地址会让 UI 把它当子会话而变只读
+                var reference
+                try {
+                  reference = scope.sessions.retain(parsed.sessionId, { source: 'tempChat', signal: signal })
+                } catch (error) {
+                  console.warn('[temp-chat] retain by id failed, falling back to address', error)
+                  reference = scope.sessions.retain({
+                    parentSessionId: parsed.parentSessionId,
+                    childSessionId: parsed.sessionId,
+                    mode: 'unknown',
+                  }, { source: 'tempChat', signal: signal })
+                }
                 try {
                   console.info('[temp-chat] resource retained', parsed.sessionId)
                   yield { ok: true, value: { sessionId: parsed.sessionId, reference: reference } }

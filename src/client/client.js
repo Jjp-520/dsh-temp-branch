@@ -135,13 +135,17 @@
           return function () { window.clearTimeout(timer) }
         }, [ready])
 
+        var failure = resource && resource.failure
+        var statusLine = 'temp-chat · ready=' + (ready ? '1' : '0')
+          + ' · provider=' + (typeof props.SessionProvider)
+          + ' · renderSlot=' + (typeof props.renderSlot)
+          + (failure ? ' · err=' + JSON.stringify(failure) : '')
+          + (contentId ? ' · id=' + String(contentId).slice(-24) : ' · id=null')
+
         if (!ready) {
-          var failure = resource && resource.failure
-          return h('div', {
-            style: { padding: 14, fontSize: 13, lineHeight: 1.8, color: failure ? 'crimson' : 'inherit', opacity: 0.85 },
-          }, failure
-            ? '临时对话加载失败：' + JSON.stringify(failure)
-            : '临时对话已结束。点会话头部的「临时」重新开始。')
+          return h('div', { style: { padding: 12, fontSize: 12, lineHeight: 1.8 } },
+            h('div', { style: { opacity: 0.6, marginBottom: 6 } }, statusLine),
+            h('div', { style: { opacity: 0.85 } }, '临时对话未就绪。'))
         }
         var parsedAddress = parseAddress(String(contentId || ''))
         var bringState = React.useState(false)
@@ -166,6 +170,8 @@
           ref: rootRef,
           style: { height: '100%', minHeight: 0, display: 'flex', flexDirection: 'column', position: 'relative' },
         },
+        h('div', { style: { padding: '2px 8px', fontSize: 11, opacity: 0.55, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } },
+          statusLine + ' · session=' + String(resource.value.sessionId || '').slice(-12)),
         h('button', {
           type: 'button',
           title: '让模型把这段讨论总结成结论，再写回主对话',

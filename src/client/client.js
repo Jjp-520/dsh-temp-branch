@@ -65,26 +65,49 @@
       }
 
       // 我们自己只占面板的正文区，向上找到真正定位的那个浮层容器再量
-      function panelRect(el) {
+      function findPanelAncestor(el) {
         var node = el
-        var box = null
         while (node && node !== document.body) {
           try {
             var position = window.getComputedStyle(node).position
-            if (position === 'fixed' || position === 'absolute') {
-              box = node.getBoundingClientRect()
-              break
-            }
+            if (position === 'fixed' || position === 'absolute') return node
           } catch (_e) {}
           node = node.parentElement
         }
-        if (!box) box = el.getBoundingClientRect()
+        return null
+      }
+
+      function panelRect(el) {
+        var node = findPanelAncestor(el) || el
+        if (!node) return null
+        var box = node.getBoundingClientRect()
         if (!box || box.width < 50 || box.height < 50) return null
         return {
           x: Math.round(box.left),
           y: Math.round(box.top),
           w: Math.round(box.width),
           h: Math.round(box.height),
+        }
+      }
+
+      // 浮层由别的插件渲染，没有"设置矩形"的公开接口：
+      // 直接给它写内联样式，作为"不展开侧栏"那条路的兜底
+      function forcePanelRect(el, rect) {
+        var panel = findPanelAncestor(el)
+        if (!panel) return false
+        var box = panel.getBoundingClientRect()
+        var close = Math.abs(box.left - rect.x) < 8 && Math.abs(box.top - rect.y) < 8
+          && Math.abs(box.width - rect.w) < 8 && Math.abs(box.height - rect.h) < 8
+        if (close) return true
+        try {
+          panel.style.transform = 'none'
+          panel.style.left = rect.x + 'px'
+          panel.style.top = rect.y + 'px'
+          panel.style.width = rect.w + 'px'
+          panel.style.height = rect.h + 'px'
+          return true
+        } catch (_e) {
+          return false
         }
       }
 
@@ -97,6 +120,8 @@
       // 当前临时会话（每个父会话只允许一个），用订阅让按钮与面板同步刷新
       var activeState = { sessionId: null, parentSessionId: null, tabId: null, turns: 0 }
       var activeRoot = null // 浮动面板里我们的容器，关闭前用它读真实矩形
+      var pendingRect = null // 本次打开希望浮窗落在哪
+      var pendingParent = null
       var listeners = new Set()
       function setActive(patch) {
         activeState = Object.assign({}, activeState, patch)
@@ -187,6 +212,18 @@
           console.warn('[temp-chat] resource unavailable', error)
         }
         var ready = !!(resource && resource.value !== undefined)
+
+        // 正文挂载后，把本次想要的矩形直接写到浮层容器上（不依赖 float 的时序）
+        React.useEffect(function () {
+          if (!ready) return undefined
+          var parsed = parseAddress(String(contentId))
+          if (!parsed || !pendingRect || parsed.parentSessionId !== pendingParent) return undefined
+          var apply = function () {
+            if (rootRef.current) forcePanelRect(rootRef.current, pendingRect)
+          }
+          var timers = [0, 120, 320, 700].map(function (delay) { return window.setTimeout(apply, delay) })
+          return function () { timers.forEach(function (timer) { window.clearTimeout(timer) }) }
+        }, [ready, contentId])
 
         // 拖动/缩放结束后，把容器的真实矩形写回父会话的记忆键
         React.useEffect(function () {
@@ -294,9 +331,11 @@
 
         function openWith(sessionId, rect) {
           var address = tempAddress(sessionId, props.sessionId)
+          pendingRect = rect
+          pendingParent = props.sessionId
           try {
-            // 先打开（此时是停靠态），紧接着 float 成指定矩形——float 才接受矩形
-            props.ctx.sidebarRight.openResource(address)
+            // 直接以浮动方式打开：这样右栏不会展开
+            props.ctx.sidebarRight.openResource(address, { destination: 'float' })
           } catch (error) {
             rollback(sessionId)
             throw error
@@ -307,6 +346,7 @@
               if (!tab || tab.kind !== 'tempchat') return false
               setActive({ tabId: tab.id })
               if (typeof props.ctx.sidebarRight.float !== 'function') return true
+              // 已浮动时可能是无操作；真正的兜底在正文挂载后写内联样式
               props.ctx.sidebarRight.float(tab.id, {
                 x: rect.x, y: rect.y, w: rect.w, h: rect.h,
                 width: rect.w, height: rect.h,
@@ -316,10 +356,8 @@
               return false
             }
           }
-          // 同一帧内先试一次，尽量不让人看到侧栏展开
           if (!place()) window.setTimeout(place, 60)
           window.setTimeout(place, 200)
-          window.setTimeout(place, 500)
           pushRect(props.sessionId, rect)
         }
 

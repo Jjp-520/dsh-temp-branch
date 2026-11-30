@@ -291,11 +291,27 @@
         })
       }
 
+      // 从会话列表里找"当前正在看"的会话（官方插件用的同一招）
+      function currentSessionId(ctx) {
+        try {
+          var snapshot = ctx.sessions.list.getSnapshot()
+          var byId = snapshot && snapshot.byId
+          if (!byId) return undefined
+          var ids = Object.keys(byId).filter(function (id) {
+            var row = byId[id]
+            return row && row.retainedBy && row.retainedBy.mainView > 0
+          })
+          return ids.length === 1 ? ids[0] : undefined
+        } catch (_e) {
+          return undefined
+        }
+      }
+
       function TempCircles() {
-        var parentSessionId = lastSessionId
         function go(mode) {
+          var parentSessionId = lastSessionId || (pluginCtx ? currentSessionId(pluginCtx) : undefined)
           if (!pluginCtx || !parentSessionId) {
-            window.alert('拿不到当前会话，无法开启临时对话')
+            window.alert('拿不到当前会话：先在左侧选中一个对话，再点这里。')
             return
           }
           startTempChat(pluginCtx, parentSessionId, mode).catch(function (error) {

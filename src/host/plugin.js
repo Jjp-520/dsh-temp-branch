@@ -5,6 +5,7 @@ import { createHandlers } from './rpc.js'
 import { releaseSession } from './release.js'
 import { toTextMessages } from './messages.js'
 import { formatContextBlock } from './context.js'
+import { pickLastAssistant, formatBringBack } from './bringback.js'
 import { sweepStaleSessions } from './sweep.js'
 import { rmSync } from 'node:fs'
 import { isTempId } from './ids.js'
@@ -213,6 +214,25 @@ export function apply(ctx, rawConfig = {}) {
         }
       }
       return { total: ids.length, closed }
+    })
+    register('/bring-back', async (body) => {
+      const parentSessionId = body?.parentSessionId
+      const sessionId = body?.sessionId
+      if (!parentSessionId || !sessionId) throw new Error('缺少会话 id')
+      const sessions = ctx.get('sessions')
+      const temp = sessions?.get?.(sessionId)
+      const parent = sessions?.get?.(parentSessionId)
+      if (!temp || !parent) throw new Error('会话不可用（可能已关闭）')
+      const text = formatBringBack(pickLastAssistant(toTextMessages(temp.deriveMessages())))
+      if (!text) throw new Error('还没有可带回的回答')
+      if (typeof parent.append !== 'function') throw new Error('主会话不可写')
+      parent.append(
+        'user/message',
+        { role: 'user', content: [{ type: 'text', text }], source: { kind: 'user' } },
+        { surfaceOp: 'append' },
+      )
+      ctx.logger?.info?.(`[temp-chat] brought back ${text.length} chars into ${parentSessionId}`)
+      return { ok: true, length: text.length }
     })
     register('/status', () => ({
       ready: state.ready,

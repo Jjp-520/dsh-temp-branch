@@ -194,6 +194,72 @@
           props.renderSlot(CONVERSATION_SLOT, {})))
       }
 
+      // ── 开启前的模式选择（独立 DOM 弹层，不走 React，避免被头部裁切）──
+      function askTempMode() {
+        return new Promise(function (resolve) {
+          var overlay = document.createElement('div')
+          overlay.setAttribute('data-temp-chat-dialog', '1')
+          overlay.style.cssText = 'position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;'
+            + 'justify-content:center;background:rgba(0,0,0,.28);'
+
+          var card = document.createElement('div')
+          card.style.cssText = 'position:relative;min-width:300px;max-width:380px;padding:16px;border-radius:12px;'
+            + 'background:var(--dsh-surface,#fff);color:inherit;box-shadow:0 12px 40px rgba(0,0,0,.25);'
+            + 'font-size:13px;line-height:1.7;'
+
+          var title = document.createElement('div')
+          title.textContent = '开启临时对话'
+          title.style.cssText = 'font-weight:600;font-size:14px;margin-bottom:6px;'
+
+          var desc = document.createElement('div')
+          desc.textContent = '要把当前对话最近 6 轮作为上下文带进去吗？'
+          desc.style.cssText = 'opacity:.7;margin-bottom:12px;'
+
+          function close(value) {
+            document.removeEventListener('keydown', onKey)
+            overlay.remove()
+            resolve(value)
+          }
+          function makeButton(label, value, primary) {
+            var button = document.createElement('button')
+            button.type = 'button'
+            button.textContent = label
+            button.style.cssText = 'display:block;width:100%;margin:6px 0;padding:8px 10px;border-radius:8px;'
+              + 'cursor:pointer;font-size:13px;'
+              + (primary
+                ? 'border:none;background:#2f6fed;color:#fff;'
+                : 'border:1px solid var(--dsh-border,#ddd);background:transparent;color:inherit;')
+            button.addEventListener('click', function () { close(value) })
+            return button
+          }
+          function onKey(event) {
+            if (event.key === 'Escape') close(null)
+          }
+
+          var closeX = document.createElement('button')
+          closeX.type = 'button'
+          closeX.textContent = '×'
+          closeX.setAttribute('aria-label', '关闭')
+          closeX.style.cssText = 'position:absolute;top:6px;right:10px;border:none;background:transparent;'
+            + 'font-size:18px;line-height:1;cursor:pointer;color:inherit;opacity:.6;'
+          closeX.addEventListener('click', function () { close(null) })
+
+          card.appendChild(title)
+          card.appendChild(desc)
+          card.appendChild(makeButton('是，带上上下文（最近 6 轮）', 'with-context', true))
+          card.appendChild(makeButton('否，从空对话开始', 'fresh', false))
+          card.appendChild(makeButton('取消', null, false))
+          card.appendChild(closeX)
+
+          overlay.addEventListener('click', function (event) {
+            if (event.target === overlay) close(null)
+          })
+          document.addEventListener('keydown', onKey)
+          overlay.appendChild(card)
+          document.body.appendChild(overlay)
+        })
+      }
+
       // ── 会话头部按钮 ───────────────────────────────────────────────
       function TempButton(props) {
         var active = useActive()
@@ -227,9 +293,9 @@
           call('/close', { sessionId: sessionId }).catch(function () {})
         }
 
-        function start() {
+        function start(mode) {
           setBusy(true)
-          call('/open', { mode: 'with-context', parentSessionId: props.sessionId })
+          call('/open', { mode: mode, parentSessionId: props.sessionId })
             .then(function (value) {
               setActive({
                 sessionId: value.sessionId,
@@ -295,7 +361,12 @@
           title: status.ready
             ? (mine ? '关闭并丢弃这段临时对话' : '开一个不进侧栏、关闭即销毁的临时对话')
             : ('临时对话不可用：' + (status.reason || '未就绪')),
-          onClick: function () { mine ? stop() : start() },
+          onClick: function () {
+            if (mine) { stop(); return }
+            askTempMode().then(function (mode) {
+              if (mode) start(mode)
+            })
+          },
         }, status.ready ? (mine ? '关闭临时' : '临时') : '临时（不可用）')
       }
 

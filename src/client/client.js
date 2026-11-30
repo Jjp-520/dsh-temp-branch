@@ -1,4 +1,4 @@
-// dsh-temp-chat 前端（经典脚本，React 由宿主提供）
+// dsh-temp-branch 前端（经典脚本，React 由宿主提供）
 //
 // 形态参照官方 dsh-client-ui-subagent 的 sidebar-chat：
 //   资源 dsh-resource://tempchat/session/<id>?parent=<pid>
@@ -6,7 +6,7 @@
 //   → tab 正文用 SessionProvider 包住会话，渲染 conversation.content（embedded）
 // 这样浮窗里就是**真正的对话界面**（消息流、输入框、工具卡片、审批），不用自己重写。
 ;(function () {
-  var PLUGIN = 'dsh-temp-chat'
+  var PLUGIN = 'dsh-temp-branch'
   var API_PREFIX = '/api/temp-chat'
   var ADDRESS = 'dsh-resource://tempchat/session/'
   var CONVERSATION_SLOT = 'tempchat.conversation'
@@ -348,7 +348,7 @@
           // 会话头部空间小：26px 圆、无边框、带一点投影；内容用 flex 居中
           return h('button', {
             type: 'button',
-            className: 'dsh-temp-chat-' + kind,
+            className: 'dsh-temp-branch-' + kind,
             title: title,
             'aria-label': title,
             disabled: busy || !status.ready,

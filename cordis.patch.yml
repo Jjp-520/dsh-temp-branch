@@ -1,4 +1,4 @@
 - insert:
-    - id: dsh-temp-chat
-      name: 'dsh-temp-chat'
+    - id: dsh-temp-branch
+      name: 'dsh-temp-branch'
       config: {}

@@ -15,7 +15,7 @@ import { removeSessionFiles, listTempSessionIds } from './files.js'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
-export const name = 'dsh-temp-chat'
+export const name = 'dsh-temp-branch'
 export const API_PREFIX = '/api/temp-chat'
 
 /**

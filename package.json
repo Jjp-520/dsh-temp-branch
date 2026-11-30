@@ -1,20 +1,42 @@
 {
-  "name": "dsh-temp-chat",
+  "name": "dsh-temp-branch",
   "version": "0.1.0",
-  "private": true,
-  "description": "临时对话：在已开始的会话里开一个浮窗旁支，不进侧栏、不落盘、关闭即销毁",
+  "description": "A throwaway branch of the current DSH conversation in the right sidebar: not listed, deleted on close, with bring-back into the main conversation.",
   "type": "module",
   "license": "MIT",
+  "author": "chewable_tablet",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Jjp-520/dsh-temp-branch.git"
+  },
+  "homepage": "https://github.com/Jjp-520/dsh-temp-branch#readme",
+  "bugs": {
+    "url": "https://github.com/Jjp-520/dsh-temp-branch/issues"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "plugin",
+    "sidebar",
+    "session",
+    "side-chat"
+  ],
   "main": "./src/host/plugin.js",
   "exports": {
     ".": "./src/host/plugin.js",
     "./client": "./src/client/client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
     "./package.json": "./package.json"
   },
   "files": [
     "src",
     "cordis.patch.yml",
-    "README.md"
+    "locale/*.json",
+    "icon.svg",
+    "README.md",
+    "使用说明.md"
   ],
   "engines": {
     "node": ">=22",

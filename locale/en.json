@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Temporary chat",
+    "description": "Opens a throwaway branch of the conversation you are in, in the right sidebar. In the session header, the blue bubble starts one seeded with the last 6 turns and the amber bubble starts an empty one; the branch never appears in the session list. Bring the last answer back into the main conversation as-is, or let the model summarise the discussion into a 3-6 sentence conclusion first. Closing with the red cross releases the session and deletes its files, and a page refresh counts as closing. Its requests still go to the model provider."
+  }
+}

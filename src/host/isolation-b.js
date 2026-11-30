@@ -1,6 +1,6 @@
 import { isTempId } from './ids.js'
 
-const WRAP = Symbol.for('dsh-temp-chat.wrapped')
+const WRAP = Symbol.for('dsh-temp-branch.wrapped')
 
 /** snapshot 的真实形状是 { header: { id } }；兼容直接带 id 的行，便于测试。 */
 function rowId(row) {

@@ -190,8 +190,8 @@
         },
         h('div', {
           style: {
-            position: 'absolute', right: 12, top: 52, zIndex: 6,
-            display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 8,
+            position: 'absolute', left: 12, top: 52, zIndex: 6,
+            display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 8,
           },
         },
         bringButton('raw', '带回原文', '带回中…', '把最后一条回答原样写回主对话（不调模型，最快）'),

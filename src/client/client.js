@@ -110,6 +110,21 @@
           console.warn('[temp-chat] resource unavailable', error)
         }
         var ready = !!(resource && resource.value !== undefined)
+        var floating = !!(info && info.panel && info.panel.isFloating)
+
+        // 用户把临时标签拖出右栏变成浮窗时，把空出来的右栏收回去
+        React.useEffect(function () {
+          if (!floating || !pluginCtx) return undefined
+          var timer = window.setTimeout(function () {
+            try {
+              var bar = pluginCtx.sidebarRight
+              if (bar && typeof bar.isExpanded === 'function' && typeof bar.toggleExpanded === 'function' && bar.isExpanded()) {
+                bar.toggleExpanded()
+              }
+            } catch (_e) {}
+          }, 80)
+          return function () { window.clearTimeout(timer) }
+        }, [floating])
 
         // 会话已经不在了（上次崩溃/强退留下的 tab）：3 秒后自动关掉这个空标签
         React.useEffect(function () {

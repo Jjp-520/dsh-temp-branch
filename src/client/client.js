@@ -1,4 +1,4 @@
-// dsh-temp-chat 前端（经典脚本，React 由宿主提供）
+﻿// dsh-temp-chat 前端（经典脚本，React 由宿主提供）
 //
 // 形态参照官方 dsh-client-ui-subagent 的 sidebar-chat：
 //   资源 dsh-resource://tempchat/session/<id>?parent=<pid>
@@ -110,30 +110,21 @@
           console.warn('[temp-chat] resource unavailable', error)
         }
         var ready = !!(resource && resource.value !== undefined)
-        var floating = !!(info && info.panel && info.panel.isFloating)
 
-        // 用户把临时标签拖出右栏变成浮窗时，把空出来的右栏收回去
+        // 会话已经不在了（上次崩溃/强退留下的 tab）：3 秒后自动关掉这个空标签
         React.useEffect(function () {
-          if (!floating || !pluginCtx) return undefined
+          if (ready) return undefined
           var timer = window.setTimeout(function () {
             try {
-              var bar = pluginCtx.sidebarRight
-              if (bar && typeof bar.isExpanded === 'function' && typeof bar.toggleExpanded === 'function' && bar.isExpanded()) {
-                bar.toggleExpanded()
-              }
+              var actions = info && info.tab && info.tab.actions
+              if (actions && typeof actions.close === 'function') actions.close()
             } catch (_e) {}
-          }, 80)
+          }, 3000)
           return function () { window.clearTimeout(timer) }
-        }, [floating])
+        }, [ready])
 
-        // 加载失败时不要把面板关掉——把原因显示出来，别让用户面对一片空白
-        var failure = resource && resource.failure
         if (!ready) {
-          return h('div', {
-            style: { padding: 14, fontSize: 13, lineHeight: 1.8, color: failure ? 'crimson' : 'inherit', opacity: 0.85 },
-          }, failure
-            ? '临时对话加载失败：' + JSON.stringify(failure)
-            : '临时对话已结束。点会话头部的「临时」重新开始。')
+          return h('div', { style: { padding: 12, fontSize: 13, opacity: 0.7 } }, '临时对话已结束')
         }
         return h('div', {
           ref: rootRef,
@@ -218,15 +209,6 @@
                 return
               }
               closeTab(tabId)
-              // 关掉标签后把这一列收回去，否则会留下一个空侧栏
-              try {
-                var bar = props.ctx.sidebarRight
-                if (bar && typeof bar.isExpanded === 'function' && typeof bar.toggleExpanded === 'function' && bar.isExpanded()) {
-                  bar.toggleExpanded()
-                }
-              } catch (error) {
-                console.warn('[temp-chat] collapse sidebar failed', error)
-              }
               setActive({ sessionId: null, parentSessionId: null, tabId: null, turns: 0 })
             })
             .catch(function (error) { window.alert(String(error.message)) })

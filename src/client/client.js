@@ -266,6 +266,60 @@
         })
       }
 
+      // ── 输入框旁的圆形入口（原型）──────────────────────────────────
+      function startTempChat(ctx, parentSessionId, mode) {
+        return call('/open', { mode: mode, parentSessionId: parentSessionId }).then(function (value) {
+          setActive({
+            sessionId: value.sessionId,
+            parentSessionId: parentSessionId,
+            turns: value.turns,
+            tabId: null,
+          })
+          var address = tempAddress(value.sessionId, parentSessionId)
+          var tab = null
+          try {
+            ctx.sidebarRight.openResource(address)
+            tab = ctx.sidebarRight.active ? ctx.sidebarRight.active() : null
+          } catch (error) {
+            setActive({ sessionId: null, parentSessionId: null, tabId: null, turns: 0 })
+            call('/close', { sessionId: value.sessionId }).catch(function () {})
+            throw error
+          }
+          if (tab && tab.kind === 'tempchat') setActive({ tabId: tab.id })
+          return value
+        })
+      }
+
+      function TempCircles(props) {
+        var parentSessionId = props.sessionId
+        function go(mode) {
+          if (!pluginCtx || !parentSessionId) {
+            window.alert('拿不到当前会话，无法开启临时对话')
+            return
+          }
+          startTempChat(pluginCtx, parentSessionId, mode).catch(function (error) {
+            window.alert('无法开启临时对话：' + error.message)
+          })
+        }
+        function circle(mode, color, label, title) {
+          return h('button', {
+            type: 'button',
+            title: title,
+            onClick: function () { go(mode) },
+            style: {
+              width: 30, height: 30, borderRadius: '50%', border: 'none', padding: 0,
+              background: color, color: '#fff', fontSize: 11, lineHeight: '30px', textAlign: 'center',
+              cursor: 'pointer', boxShadow: '0 2px 6px rgba(0,0,0,.18)',
+            },
+          }, label)
+        }
+        return h('div', {
+          style: { display: 'flex', flexDirection: 'column', gap: 6, alignItems: 'center', padding: '2px 4px' },
+        },
+        circle('with-context', '#2f6fed', '带', '带上下文开临时对话'),
+        circle('fresh', '#f59e0b', '空', '不带上下文开临时对话'))
+      }
+
       // ── 会话头部按钮 ───────────────────────────────────────────────
       function TempButton(props) {
         var active = useActive()
@@ -487,6 +541,19 @@
               inject: function (sessionId) { return { sessionId: sessionId, ctx: ctx } },
             }, TempButton)
           }, PLUGIN + ': header button')
+
+          // 输入框旁的圆形入口（原型）：上=带上下文，下=不带
+          scope.effect(function () {
+            return scope.slots.inject('conversation.composer.dock', function () {
+              return scope.slots.register({
+                name: 'conversation.composer.dock',
+                id: PLUGIN + '-circles',
+                order: 5,
+                label: '临时对话',
+                inject: function (sessionId) { return { sessionId: sessionId } },
+              }, TempCircles)
+            })
+          }, PLUGIN + ': composer circles')
         })
       }
 

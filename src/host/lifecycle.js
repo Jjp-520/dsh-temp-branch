@@ -5,7 +5,7 @@ import { buildSnapshot } from './context.js'
  * 打开一个临时会话。deps 全部可注入，便于单测：
  * { persistence, readMessages?, agents, sessions, busStop, cancelApprovals, release, detach }
  */
-export async function openTempSession(deps, { parentSessionId, mode, turns }) {
+export async function openTempSession(deps, { parentSessionId, mode, turns, workspaceId }) {
   const sessionId = newTempId()
   let seed = []
   let used = 0
@@ -15,9 +15,16 @@ export async function openTempSession(deps, { parentSessionId, mode, turns }) {
     seed = snapshot.seed
     used = snapshot.turns
   }
-  await deps.persistence.create(sessionId, seed)
-  // 必须挂进父会话的工作区，否则前端会要求"选择工作区"，一选就把主视图导航走
-  await deps.attach?.(sessionId, parentSessionId)
+  // 优先按 workspaceId 创建：官方会自己解析 cwd 并挂进工作区
+  await deps.persistence.create(sessionId, seed, workspaceId)
+  if (!workspaceId) {
+    // 没拿到工作区时才手动挂；失败不阻断（前端会提示选择工作区）
+    try {
+      await deps.attach?.(sessionId, parentSessionId)
+    } catch (error) {
+      deps.warn?.(`attach failed: ${String(error)}`)
+    }
+  }
   return { sessionId, turns: used }
 }
 

@@ -29,6 +29,18 @@ export function apply(ctx, rawConfig = {}) {
 
   const dshHome = () => ctx.get('homePaths')?.home ?? process.env.DSH_HOME ?? join(homedir(), '.dsh')
 
+  /** 父会话所在的工作区；找不到就用第一个。 */
+  const workspaceFor = (parentSessionId) => {
+    const list = ctx.get('workspaceRegistry')?.list?.() ?? []
+    if (list.length === 0) return undefined
+    const owns = parentSessionId
+      ? list.find((workspace) => Array.isArray(workspace?.record?.sessionIds)
+        && workspace.record.sessionIds.includes(parentSessionId))
+      : undefined
+    return owns ?? list[0]
+  }
+  const workspaceIdOf = (workspace) => workspace?.id ?? workspace?.record?.id ?? workspace?.workspaceId
+
   // ── 隔离层（B 模式）───────────────────────────────────────────────
   ctx.inject(['sessionPersistence', 'sessionProjectionCache'], (child) => {
     try {
@@ -53,14 +65,17 @@ export function apply(ctx, rawConfig = {}) {
 
   // ── 会话依赖：创建 / 读取 / 释放 ──────────────────────────────────
   const deps = {
-    async createSession(sessionId, seed) {
+    async createSession(sessionId, seed, workspaceId) {
       const controller = ctx.get('sessionController')
       if (typeof controller?.create !== 'function') throw new Error('sessionController.create is unavailable')
-      const created = await controller.create({
-        sessionId,
-        cwd: ctx.get('workingDirectory')?.current?.() ?? undefined,
-      })
-      return created
+      if (workspaceId) {
+        try {
+          return await controller.create({ sessionId, workspaceId })
+        } catch (error) {
+          ctx.logger?.warn?.(`[temp-chat] create with workspaceId failed: ${String(error)}`)
+        }
+      }
+      return controller.create({ sessionId, cwd: ctx.get('workingDirectory')?.current?.() ?? undefined })
     },
     readMessages(parentSessionId) {
       const session = ctx.get('sessions')?.get?.(parentSessionId)
@@ -109,12 +124,13 @@ export function apply(ctx, rawConfig = {}) {
     open: async ({ mode, turns, parentSessionId }) => {
       if (!state.ready) throw new Error(state.reason ?? 'temp chat is not ready')
       const parent = parentSessionId ?? ctx.get('sessionController')?.activeSessionId?.() ?? undefined
+      const workspace = workspaceFor(parent)
       const result = await openTempSession(
         {
           ...deps,
-          persistence: { create: (id, seed) => deps.createSession(id, seed) },
+          persistence: { create: (id, seed, workspaceId) => deps.createSession(id, seed, workspaceId) },
         },
-        { parentSessionId: parent, mode, turns },
+        { parentSessionId: parent, mode, turns, workspaceId: workspaceIdOf(workspace) },
       )
       ctx.logger?.info?.(`[temp-chat] opened ${result.sessionId} (${mode}, turns=${result.turns})`)
       return result

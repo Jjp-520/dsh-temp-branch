@@ -64,6 +64,30 @@
         return { w: window.innerWidth || 1280, h: window.innerHeight || 800 }
       }
 
+      // 我们自己只占面板的正文区，向上找到真正定位的那个浮层容器再量
+      function panelRect(el) {
+        var node = el
+        var box = null
+        while (node && node !== document.body) {
+          try {
+            var position = window.getComputedStyle(node).position
+            if (position === 'fixed' || position === 'absolute') {
+              box = node.getBoundingClientRect()
+              break
+            }
+          } catch (_e) {}
+          node = node.parentElement
+        }
+        if (!box) box = el.getBoundingClientRect()
+        if (!box || box.width < 50 || box.height < 50) return null
+        return {
+          x: Math.round(box.left),
+          y: Math.round(box.top),
+          w: Math.round(box.width),
+          h: Math.round(box.height),
+        }
+      }
+
       // 同时写本地缓存与 host 文件：localStorage 按端口隔离，DSH 每次启动端口都变
       function pushRect(parentSessionId, rect) {
         saveRect(parentSessionId, rect)
@@ -172,14 +196,9 @@
           if (!el) return
           var parsed = parseAddress(String(contentId))
           if (!parsed || !parsed.parentSessionId) return
-          var box = el.getBoundingClientRect()
-          if (!box || box.width < 50 || box.height < 50) return
-          pushRect(parsed.parentSessionId, {
-            x: Math.round(box.left),
-            y: Math.round(box.top),
-            w: Math.round(box.width),
-            h: Math.round(box.height),
-          })
+          var box = panelRect(el)
+          if (!box) return
+          pushRect(parsed.parentSessionId, box)
         }
         activeRoot = rootRef.current
         window.addEventListener('mouseup', save)
@@ -276,7 +295,8 @@
         function openWith(sessionId, rect) {
           var address = tempAddress(sessionId, props.sessionId)
           try {
-            props.ctx.sidebarRight.openResource(address, { destination: 'float' })
+            // 先打开（此时是停靠态），紧接着 float 成指定矩形——float 才接受矩形
+            props.ctx.sidebarRight.openResource(address)
           } catch (error) {
             rollback(sessionId)
             throw error
@@ -286,20 +306,20 @@
               var tab = props.ctx.sidebarRight.active ? props.ctx.sidebarRight.active() : null
               if (!tab || tab.kind !== 'tempchat') return false
               setActive({ tabId: tab.id })
-              if (typeof props.ctx.sidebarRight.float === 'function') {
-                props.ctx.sidebarRight.float(tab.id, {
-                  x: rect.x, y: rect.y, w: rect.w, h: rect.h,
-                  width: rect.w, height: rect.h,
-                })
-              }
+              if (typeof props.ctx.sidebarRight.float !== 'function') return true
+              props.ctx.sidebarRight.float(tab.id, {
+                x: rect.x, y: rect.y, w: rect.w, h: rect.h,
+                width: rect.w, height: rect.h,
+              })
               return true
             } catch (_e) {
               return false
             }
           }
-          place()
-          window.setTimeout(place, 120)
-          window.setTimeout(place, 420)
+          // 同一帧内先试一次，尽量不让人看到侧栏展开
+          if (!place()) window.setTimeout(place, 60)
+          window.setTimeout(place, 200)
+          window.setTimeout(place, 500)
           pushRect(props.sessionId, rect)
         }
 
@@ -309,15 +329,8 @@
           if (!sessionId) return
           // 关闭前再记一次真实矩形，防止定时保存刚好错过
           try {
-            var box = activeRoot && activeRoot.getBoundingClientRect()
-            if (box && box.width >= 50 && box.height >= 50 && active.parentSessionId) {
-              pushRect(active.parentSessionId, {
-                x: Math.round(box.left),
-                y: Math.round(box.top),
-                w: Math.round(box.width),
-                h: Math.round(box.height),
-              })
-            }
+            var panel = activeRoot ? panelRect(activeRoot) : null
+            if (panel && active.parentSessionId) pushRect(active.parentSessionId, panel)
           } catch (_e) {}
           setBusy(true)
           call('/close', { sessionId: sessionId })

@@ -77,22 +77,44 @@
       }
 
       function SidebarTab(props) {
-        var info = props.useTabInfo()
-        var resource = props.useResource('tempchat')(info.tab.contentId)
-        var ready = resource && resource.value !== undefined
-        console.info('[temp-chat] tab body', {
-          contentId: info.tab && info.tab.contentId,
-          keys: resource ? Object.keys(resource) : null,
-          ready: ready,
-          hasSessionProvider: typeof props.SessionProvider,
-          hasRenderSlot: typeof props.renderSlot,
-        })
-        if (!ready) {
-          return h('div', { style: { padding: 12, fontSize: 13, opacity: 0.75 } }, '临时对话加载中…')
+        var info = null
+        var infoError = null
+        var resource = null
+        var resError = null
+        try {
+          info = props.useTabInfo ? props.useTabInfo() : null
+        } catch (error) {
+          infoError = error && error.message
         }
-        return h('div', { style: { height: '100%', minHeight: 0, display: 'flex', flexDirection: 'column' } },
-          h(props.SessionProvider, { session: resource.value.reference },
-            props.renderSlot(CONVERSATION_SLOT, {})))
+        var contentId = info && info.tab ? info.tab.contentId : null
+        try {
+          if (props.useResource && contentId) {
+            var use = props.useResource('tempchat')
+            resource = use ? use(contentId) : null
+          }
+        } catch (error) {
+          resError = error && error.message
+        }
+        var ready = !!(resource && resource.value !== undefined)
+        if (ready) {
+          return h('div', { style: { height: '100%', minHeight: 0, display: 'flex', flexDirection: 'column' } },
+            h(props.SessionProvider, { session: resource.value.reference },
+              props.renderSlot(CONVERSATION_SLOT, {})))
+        }
+        return h('div', {
+          style: { padding: 12, fontSize: 12, lineHeight: 1.6, whiteSpace: 'pre-wrap', opacity: 0.85 },
+        }, [
+          '临时对话 · 调试信息',
+          'props: ' + Object.keys(props).join(', '),
+          'contentId: ' + String(contentId),
+          'useTabInfo: ' + typeof props.useTabInfo,
+          'useResource: ' + typeof props.useResource,
+          'SessionProvider: ' + typeof props.SessionProvider,
+          'renderSlot: ' + typeof props.renderSlot,
+          'infoError: ' + String(infoError),
+          'resError: ' + String(resError),
+          'resourceKeys: ' + (resource ? Object.keys(resource).join(',') : 'null'),
+        ].join('\n'))
       }
 
       // ── 会话头部按钮 ───────────────────────────────────────────────
@@ -119,16 +141,6 @@
               try {
                 props.ctx.sidebarRight.openResource(address, { destination: 'float' })
                 console.info('[temp-chat] openResource ok', address)
-                window.setTimeout(function () {
-                  try {
-                    var tab = props.ctx.sidebarRight.active ? props.ctx.sidebarRight.active() : null
-                    window.alert('诊断：当前活动标签 = ' + JSON.stringify(tab && {
-                      id: tab.id, kind: tab.kind, contentId: tab.contentId, title: tab.title,
-                    }))
-                  } catch (error) {
-                    window.alert('诊断失败：' + error.message)
-                  }
-                }, 800)
               } catch (error) {
                 // 开出来了但没显示：立刻回滚，别留一个看不见的会话在跑
                 rollback(value.sessionId)
@@ -216,11 +228,20 @@
 
           scope.effect(function () {
             return scope.slots.inject('sidebar.right.pane.tab', function () {
-              return scope.slots.register({
-                name: 'sidebar.right.pane.tab',
-                key: PLUGIN,
-                children: (function () { var o = {}; o[CONVERSATION_SLOT] = { kind: 'single', scope: 'session' }; return o })(),
-              }, SidebarTab)
+              var children = {}
+              children[CONVERSATION_SLOT] = { kind: 'single', scope: 'session' }
+              var disposers = []
+              // 正文既可能按类型 id 查，也可能按 kind 查——两个都注册，命中哪个算哪个
+              ;[PLUGIN, 'tempchat'].forEach(function (key) {
+                try {
+                  disposers.push(scope.slots.register({ name: 'sidebar.right.pane.tab', key: key, children: children }, SidebarTab))
+                } catch (error) {
+                  console.warn('[temp-chat] tab body key failed', key, error)
+                }
+              })
+              return function () {
+                disposers.forEach(function (dispose) { try { dispose() } catch (_e) {} })
+              }
             })
           }, PLUGIN + ': tab body')
 

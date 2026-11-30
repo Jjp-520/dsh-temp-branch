@@ -137,4 +137,72 @@ dsh plugin --profile desktop add github:Jjp-520/dsh-temp-branch
 
 ---
 
+## 10. 上架 dsh-market / 插件市场（走 awesome-dsh-plugin 的 PR）
+
+`dshmarket` 自己**不是**目录：每次打开它都去拉 `https://awesome-dsh-plugin.com/plugins.json`，而那份数据来自
+<https://github.com/awesome-dsh-plugin/awesome-dsh-plugin> 仓库的 `data/plugins/`。所以「让插件在市场里出现」= 给那个仓库提一个 PR，加**一个 YAML 文件**。合并后站点重新生成、市场下次打开就能搜到（官方说法：通常一天内）。
+
+### 10.1 提 PR 之前的前置条件
+
+| 条件 | 本仓库状态 |
+|---|---|
+| `package.json` 里声明 `dsh.bundle`（不是只有 `dsh.client`） | ✅ package.json:45-56，`bundle.patch` 指 `./cordis.patch.yml` |
+| 仓库根目录有 `cordis.patch.yml` | ✅ |
+| 仓库里有真实可跑的代码（不收占位/纯 README 仓库） | ✅ |
+| 仓库创建满 1 天 | ⚠️ 2026-11-30T13:34Z 创建，12-01T13:34Z 之后才能过 CI |
+| 仓库带 `dsh-plugin` topic | ⚠️ 目前 `topics: []`，见第 5 节，必须补 |
+
+### 10.2 文件内容
+
+路径必须是 `data/plugins/<owner>__<repo>.yml`（`__` 两个下划线），所以文件名是
+`data/plugins/Jjp-520__dsh-temp-branch.yml`：
+
+```yaml
+url: https://github.com/Jjp-520/dsh-temp-branch
+name: Jjp-520/dsh-temp-branch
+category: session
+description:
+  en: "Opens a throwaway side conversation in the right sidebar: hidden from the session list, deleted when closed, and its conclusion can be carried back into the main conversation."
+  zh: 在右侧栏开一个可丢弃的临时对话：不进会话列表，关闭即删除，可一键把结论带回主对话。
+```
+
+几条硬规矩（都是 CI 直接判红叉的）：
+
+- 英文描述里有 `: `（冒号+空格）**必须加引号**，否则 YAML 当成嵌套键解析失败；
+- `description.en` 必填、单行、以句号结尾；不要写营销词，描述会被拿去对着代码核；
+- `category` 只能取这些值之一：`agi ui usage theme model identity session memory tools wsl browser vision voice docs skill workflow git notify dev security remote market fun`；
+- 文件里**不要写注释**，注释会变成条目数据的一部分；
+- 只改自己这一个文件，别动别人的条目；
+- 可选字段 `icon`（必须是 GitHub 图床上的 **png/jpg/jpeg/webp**，矢量图不收；所以要先把 `icon.svg` 转一张 180×180 PNG 放进 `assets/`）和 `tarball`（本插件能从源码装，不需要它）。
+
+### 10.3 提 PR 的两种方式
+
+网页版（不用装任何东西）：
+
+1. 打开 <https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/fork>，fork 到自己账号；
+2. 在自己的 fork 里 **Add file → Create new file**，文件名填 `data/plugins/Jjp-520__dsh-temp-branch.yml`；
+3. 粘贴上面的 YAML → Commit changes → 回到 fork 首页点 **Contribute → Open pull request**。
+
+本地版（能先用 CI 同一套校验自查）：
+
+```powershell
+git clone https://github.com/Jjp-520/awesome-dsh-plugin   # 你的 fork
+cd awesome-dsh-plugin
+# 放入 data/plugins/Jjp-520__dsh-temp-branch.yml
+npm ci
+node scripts/generate-readme.mjs   # 跑的就是 CI 的条目校验，非零退出会打印原因
+```
+
+### 10.4 合并之后别人怎么装到
+
+条目里没有 npm 包、也没有 tarball 时，市场给的安装目标就是 GitHub 地址，等价于：
+
+```powershell
+dsh plugin --profile desktop add github:Jjp-520/dsh-temp-branch
+```
+
+以后发了 npm 包（第 9 节），把条目补一个 `npm: dsh-temp-branch` 字段，市场就会显示版本号并在升级时提示。
+
+---
+
 README、`package.json` 里的地址已经填成 `Jjp-520/dsh-temp-branch`，不用再改。

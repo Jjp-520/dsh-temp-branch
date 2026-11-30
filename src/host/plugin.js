@@ -1,4 +1,4 @@
-﻿import { readConfig } from './config.js'
+import { readConfig } from './config.js'
 import { installIsolationB } from './isolation-b.js'
 import { openTempSession, closeTempSession } from './lifecycle.js'
 import { createHandlers } from './rpc.js'
@@ -171,6 +171,26 @@ export function apply(ctx, rawConfig = {}) {
     return text.trim()
   }
 
+  /**
+   * 真正关掉一个临时会话。内部路径（dispose、/close-all）只能直接调它。
+   * handlers.close 是 RPC 入参校验层（src/host/rpc.js:22-28），要的是 { sessionId } 对象；
+   * 传裸 id 必抛 "sessionId is required"，而在 cordis 的 disposal 链里抛错会被 DSH
+   * 当成 fatal load failure、让 host 以退出码 1 退出（装/重载插件即崩）。
+   */
+  const closeLive = async (sessionId) => {
+    const result = await closeTempSession(deps, sessionId)
+    if (result.closed) {
+      for (const [parent, id] of live) {
+        if (id === sessionId) live.delete(parent)
+      }
+      const removed = removeSessionFiles(sessionsRoot(), sessionId)
+      ctx.logger?.info?.(`[temp-chat] closed ${sessionId} (files removed: ${removed.length})`)
+    } else {
+      ctx.logger?.warn?.(`[temp-chat] close failed for ${sessionId}: ${result.reason}`)
+    }
+    return result
+  }
+
   const handlers = createHandlers({
     open: async ({ mode, turns, parentSessionId }) => {
       if (!state.ready) throw new Error(state.reason ?? 'temp chat is not ready')
@@ -194,19 +214,7 @@ export function apply(ctx, rawConfig = {}) {
       if (parent) live.set(parent, result.sessionId)
       return result
     },
-    close: async (sessionId) => {
-      const result = await closeTempSession(deps, sessionId)
-      if (result.closed) {
-        for (const [parent, id] of live) {
-          if (id === sessionId) live.delete(parent)
-        }
-        const removed = removeSessionFiles(sessionsRoot(), sessionId)
-        ctx.logger?.info?.(`[temp-chat] closed ${sessionId} (files removed: ${removed.length})`)
-      } else {
-        ctx.logger?.warn?.(`[temp-chat] close failed for ${sessionId}: ${result.reason}`)
-      }
-      return result
-    },
+    close: closeLive,
   })
 
   // ── RPC ─────────────────────────────────────────────────────────
@@ -229,11 +237,12 @@ export function apply(ctx, rawConfig = {}) {
 
     register('/open', (body) => handlers.open(body))
     register('/close', (body) => handlers.close(body))
-    register('/close-all', async () => {      const ids = [...live.values()]
+    register('/close-all', async () => {
+      const ids = [...live.values()]
       let closed = 0
       for (const id of ids) {
         try {
-          const result = await handlers.close(id)
+          const result = await closeLive(id)
           if (result.closed) closed += 1
         } catch (error) {
           ctx.logger?.warn?.(`[temp-chat] close-all failed for ${id}: ${String(error)}`)
@@ -311,15 +320,16 @@ export function apply(ctx, rawConfig = {}) {
 
   ctx.effect(() => () => {
     state.ready = false
-    // 插件卸载/重载时把所有临时会话关掉，避免留下无人可见的后台会话
-    for (const id of [...live.values()]) {
-      try {
-        handlers.close(id)
-      } catch (error) {
-        ctx.logger?.warn?.(`[temp-chat] shutdown close failed for ${id}: ${String(error)}`)
-      }
-    }
+    // 插件卸载/重载时把所有临时会话关掉，避免留下无人可见的后台会话。
+    // 必须走 closeLive：handlers.close 是 RPC 校验层，传裸 id 会抛，而 disposal 里的
+    // 抛错会让 host 退出（这就是装插件时 "dsh desktop host exited with 1" 的根因）。
+    const ids = [...live.values()]
     live.clear()
+    for (const id of ids) {
+      closeLive(id).catch((error) => {
+        ctx.logger?.warn?.(`[temp-chat] shutdown close failed for ${id}: ${String(error)}`)
+      })
+    }
   }, 'temp-chat.state')
 }
 

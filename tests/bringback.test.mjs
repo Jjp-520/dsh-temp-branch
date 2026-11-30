@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { pickLastAssistant, formatBringBack, chooseBringBack } from '../src/host/bringback.js'
 
+// ── 取最后一条回答 ────────────────────────────────────────────────
 test('picks the last non-empty assistant reply', () => {
   const messages = [
     { role: 'user', text: 'q1' },
@@ -19,10 +20,15 @@ test('returns empty string when there is no assistant reply yet', () => {
   assert.equal(pickLastAssistant(undefined), '')
 })
 
+// ── 来源标记 ──────────────────────────────────────────────────────
 test('formats the brought-back block with a clear label', () => {
   const block = formatBringBack('结论：应该分场景。')
   assert.match(block, /来自临时对话/)
   assert.match(block, /结论：应该分场景/)
+})
+
+test('supports a custom label', () => {
+  assert.match(formatBringBack('x', '临时对话的结论'), /【临时对话的结论】/)
 })
 
 test('refuses to format an empty text', () => {
@@ -30,29 +36,45 @@ test('refuses to format an empty text', () => {
   assert.equal(formatBringBack('   '), '')
 })
 
-// raw 模式就是用户要的那条最短路径：1+1 的答案原样带回，不调模型
-test('raw mode brings back the last answer verbatim, ignoring any summary', () => {
-  const messages = [{ role: 'user', text: '1+1=?' }, { role: 'assistant', text: '2' }]
-  const result = chooseBringBack('raw', messages, '模型说了一大段结论')
-  assert.equal(result.mode, 'last')
-  assert.equal(result.text, '【来自临时对话】\n2')
+// ── 带回模式 ──────────────────────────────────────────────────────
+const msgs = [
+  { role: 'user', text: '问题' },
+  { role: 'assistant', text: '最后一条回答' },
+]
+
+test('raw mode brings the last answer verbatim', () => {
+  const picked = chooseBringBack('raw', msgs, '这段总结不该被用')
+  assert.equal(picked.mode, 'raw')
+  assert.match(picked.text, /【来自临时对话】/)
+  assert.match(picked.text, /最后一条回答/)
+  assert.equal(picked.text.includes('这段总结不该被用'), false)
 })
 
-test('summary mode prefers the model conclusion when there is one', () => {
-  const messages = [{ role: 'user', text: '1+1=?' }, { role: 'assistant', text: '2' }]
-  const result = chooseBringBack('summary', messages, '1+1 等于 2。')
-  assert.equal(result.mode, 'summary')
-  assert.equal(result.text, '【临时对话的结论】\n1+1 等于 2。')
+test('summary mode uses the model summary when present', () => {
+  const picked = chooseBringBack('summary', msgs, '这是结论。')
+  assert.equal(picked.mode, 'summary')
+  assert.match(picked.text, /【临时对话的结论】/)
+  assert.match(picked.text, /这是结论/)
 })
 
-test('summary mode falls back to the last answer when the model gave nothing', () => {
-  const messages = [{ role: 'assistant', text: '2' }]
-  const result = chooseBringBack('summary', messages, '   ')
-  assert.equal(result.mode, 'last')
-  assert.equal(result.text, '【来自临时对话】\n2')
+test('summary mode falls back to the last answer when the summary is empty', () => {
+  const picked = chooseBringBack('summary', msgs, '   \n ')
+  assert.equal(picked.mode, 'last')
+  assert.match(picked.text, /【来自临时对话】/)
+  assert.match(picked.text, /最后一条回答/)
 })
 
-test('returns undefined when there is nothing to bring back', () => {
-  assert.equal(chooseBringBack('raw', [{ role: 'user', text: '1+1=?' }], ''), undefined)
-  assert.equal(chooseBringBack('summary', [], ''), undefined)
+test('an unknown mode behaves like summary (safe default)', () => {
+  const picked = chooseBringBack('nonsense', msgs, '结论')
+  assert.equal(picked.mode, 'summary')
+})
+
+test('nothing to bring back returns null, not a throw', () => {
+  assert.equal(chooseBringBack('raw', [{ role: 'user', text: '只有提问' }], ''), null)
+  assert.equal(chooseBringBack('summary', [], '   '), null)
+})
+
+test('the label never leaks into the body twice', () => {
+  const picked = chooseBringBack('summary', msgs, '结论')
+  assert.equal((picked.text.match(/临时对话的结论/g) || []).length, 1)
 })

@@ -139,15 +139,22 @@
           return h('div', { style: { padding: 12, fontSize: 13, opacity: 0.7 } }, '临时对话已结束')
         }
         var parsedAddress = parseAddress(String(contentId || ''))
+        var bringState = React.useState(false)
+        var bringing = bringState[0]
+        var setBringing = bringState[1]
 
         function bringBack() {
-          var sessionId = resource.value.sessionId
+          if (bringing) return
+          setBringing(true)
           call('/bring-back', {
             parentSessionId: parsedAddress && parsedAddress.parentSessionId,
-            sessionId: sessionId,
+            sessionId: resource.value.sessionId,
           })
-            .then(function () { window.alert('已把最后一条回答带回主对话。') })
+            .then(function (value) {
+              window.alert('已把结论带回主对话' + (value && value.mode === 'summary' ? '（模型总结版）' : '') + '。')
+            })
             .catch(function (error) { window.alert('带回失败：' + error.message) })
+            .then(function () { setBringing(false) })
         }
 
         return h('div', {
@@ -156,15 +163,16 @@
         },
         h('button', {
           type: 'button',
-          title: '把临时对话里最后一条回答写回主对话',
+          title: '让模型把这段讨论总结成结论，再写回主对话',
+          disabled: bringing,
           onClick: bringBack,
           style: {
             position: 'absolute', right: 12, top: 52, zIndex: 6,
             padding: '4px 10px', fontSize: 12, lineHeight: '20px',
             borderRadius: 999, border: '1px solid var(--dsh-border, #ddd)',
-            background: 'var(--dsh-surface, #fff)', cursor: 'pointer', opacity: 0.9,
+            background: 'var(--dsh-surface, #fff)', cursor: bringing ? 'default' : 'pointer', opacity: bringing ? 0.6 : 0.9,
           },
-        }, '带回'),
+        }, bringing ? '总结中…' : '总结并带回'),
         h(props.SessionProvider, { session: resource.value.reference },
           props.renderSlot(CONVERSATION_SLOT, {})))
       }

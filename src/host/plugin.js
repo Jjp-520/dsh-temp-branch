@@ -8,6 +8,7 @@ import { isTempId } from './ids.js'
 import { removeSessionFiles } from './files.js'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { readFileSync, writeFileSync } from 'node:fs'
 
 export const name = 'dsh-temp-chat'
 export const API_PREFIX = '/api/temp-chat'
@@ -47,6 +48,24 @@ export function apply(ctx, rawConfig = {}) {
     return owns ?? list[0]
   }
   const workspaceIdOf = (workspace) => workspace?.id ?? workspace?.record?.id ?? workspace?.workspaceId
+
+  // 浮窗矩形存 host 侧文件：localStorage 按端口隔离，DSH 每次启动端口都变
+  const rectsPath = () => join(dshHome(), 'temp-chat-rects.json')
+  const readRects = () => {
+    try {
+      const parsed = JSON.parse(readFileSync(rectsPath(), 'utf8'))
+      return parsed && typeof parsed === 'object' ? parsed : {}
+    } catch {
+      return {}
+    }
+  }
+  const writeRects = (map) => {
+    try {
+      writeFileSync(rectsPath(), `${JSON.stringify(map, null, 2)}\n`, 'utf8')
+    } catch (error) {
+      fail(`cannot persist rects: ${String(error)}`)
+    }
+  }
 
   // ── 隔离层（B 模式）───────────────────────────────────────────────
   ctx.inject(['sessionPersistence', 'sessionProjectionCache'], (child) => {
@@ -193,8 +212,7 @@ export function apply(ctx, rawConfig = {}) {
 
     register('/open', (body) => handlers.open(body))
     register('/close', (body) => handlers.close(body))
-    register('/close-all', async () => {
-      const ids = [...live.values()]
+    register('/close-all', async () => {      const ids = [...live.values()]
       let closed = 0
       for (const id of ids) {
         try {
@@ -205,6 +223,26 @@ export function apply(ctx, rawConfig = {}) {
         }
       }
       return { total: ids.length, closed }
+    })
+    register('/rect/get', (body) => {
+      const parentSessionId = body?.parentSessionId
+      if (!parentSessionId) return { rect: null }
+      const rect = readRects()[parentSessionId] ?? null
+      return { rect }
+    })
+    register('/rect/set', (body) => {
+      const parentSessionId = body?.parentSessionId
+      const rect = body?.rect
+      if (!parentSessionId || !rect || typeof rect !== 'object') throw new Error('bad rect request')
+      const map = readRects()
+      map[parentSessionId] = {
+        x: Number(rect.x) || 0,
+        y: Number(rect.y) || 0,
+        w: Number(rect.w) || 0,
+        h: Number(rect.h) || 0,
+      }
+      writeRects(map)
+      return { ok: true }
     })
     register('/status', () => ({
       ready: state.ready,

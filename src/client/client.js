@@ -64,6 +64,12 @@
         return { w: window.innerWidth || 1280, h: window.innerHeight || 800 }
       }
 
+      // 同时写本地缓存与 host 文件：localStorage 按端口隔离，DSH 每次启动端口都变
+      function pushRect(parentSessionId, rect) {
+        saveRect(parentSessionId, rect)
+        call('/rect/set', { parentSessionId: parentSessionId, rect: rect }).catch(function () {})
+      }
+
       // 当前临时会话（每个父会话只允许一个），用订阅让按钮与面板同步刷新
       var activeState = { sessionId: null, parentSessionId: null, tabId: null, turns: 0 }
       var activeRoot = null // 浮动面板里我们的容器，关闭前用它读真实矩形
@@ -168,7 +174,7 @@
           if (!parsed || !parsed.parentSessionId) return
           var box = el.getBoundingClientRect()
           if (!box || box.width < 50 || box.height < 50) return
-          saveRect(parsed.parentSessionId, {
+          pushRect(parsed.parentSessionId, {
             x: Math.round(box.left),
             y: Math.round(box.top),
             w: Math.round(box.width),
@@ -255,40 +261,46 @@
                 turns: value.turns,
                 tabId: null,
               })
-              var address = tempAddress(value.sessionId, props.sessionId)
-              var rect = clampRect(loadRect(props.sessionId), viewportSize())
-              try {
-                // 直接以浮动方式打开：先停靠再 float 会卡在右栏里，且会先闪一下侧栏
-                props.ctx.sidebarRight.openResource(address, { destination: 'float' })
-              } catch (error) {
-                rollback(value.sessionId)
-                throw error
-              }
-              // 标签就位后再试一次 float（已浮动时是无操作），并记住矩形
-              var place = function () {
-                try {
-                  var tab = props.ctx.sidebarRight.active ? props.ctx.sidebarRight.active() : null
-                  if (!tab || tab.kind !== 'tempchat') return false
-                  setActive({ tabId: tab.id })
-                  if (typeof props.ctx.sidebarRight.float === 'function') {
-                    props.ctx.sidebarRight.float(tab.id, {
-                      x: rect.x, y: rect.y, w: rect.w, h: rect.h,
-                      width: rect.w, height: rect.h,
-                    })
-                  }
-                  saveRect(props.sessionId, rect)
-                  return true
-                } catch (_e) {
-                  return false
-                }
-              }
-              if (!place()) window.setTimeout(place, 250)
-              // 面板布局完成的时间点不确定：多点重试，已浮动时是无操作
-              window.setTimeout(place, 120)
-              window.setTimeout(place, 420)
+              return call('/rect/get', { parentSessionId: props.sessionId })
+                .then(function (payload) { return payload && payload.rect })
+                .catch(function () { return undefined })
+                .then(function (remote) {
+                  return clampRect(remote || loadRect(props.sessionId), viewportSize())
+                })
+                .then(function (rect) { openWith(value.sessionId, rect) })
             })
             .catch(function (error) { window.alert('无法开启临时对话：' + error.message) })
             .then(function () { setBusy(false) })
+        }
+
+        function openWith(sessionId, rect) {
+          var address = tempAddress(sessionId, props.sessionId)
+          try {
+            props.ctx.sidebarRight.openResource(address, { destination: 'float' })
+          } catch (error) {
+            rollback(sessionId)
+            throw error
+          }
+          var place = function () {
+            try {
+              var tab = props.ctx.sidebarRight.active ? props.ctx.sidebarRight.active() : null
+              if (!tab || tab.kind !== 'tempchat') return false
+              setActive({ tabId: tab.id })
+              if (typeof props.ctx.sidebarRight.float === 'function') {
+                props.ctx.sidebarRight.float(tab.id, {
+                  x: rect.x, y: rect.y, w: rect.w, h: rect.h,
+                  width: rect.w, height: rect.h,
+                })
+              }
+              return true
+            } catch (_e) {
+              return false
+            }
+          }
+          place()
+          window.setTimeout(place, 120)
+          window.setTimeout(place, 420)
+          pushRect(props.sessionId, rect)
         }
 
         function stop() {
@@ -299,7 +311,7 @@
           try {
             var box = activeRoot && activeRoot.getBoundingClientRect()
             if (box && box.width >= 50 && box.height >= 50 && active.parentSessionId) {
-              saveRect(active.parentSessionId, {
+              pushRect(active.parentSessionId, {
                 x: Math.round(box.left),
                 y: Math.round(box.top),
                 w: Math.round(box.width),

@@ -5,6 +5,8 @@ import { createHandlers } from './rpc.js'
 import { releaseSession } from './release.js'
 import { toTextMessages } from './messages.js'
 import { formatContextBlock } from './context.js'
+import { sweepStaleSessions } from './sweep.js'
+import { rmSync } from 'node:fs'
 import { isTempId } from './ids.js'
 import { removeSessionFiles } from './files.js'
 import { homedir } from 'node:os'
@@ -226,6 +228,28 @@ export function apply(ctx, rawConfig = {}) {
     state.rpc = 'ok'
     recompute()
     ctx.logger?.info?.(`[temp-chat] rpc ready (ready=${state.ready})`)
+
+    // 启动清扫：上一次进程遗留的临时会话（只靠客户端 /close-all 会漏）
+    void sweepStaleSessions({
+      listSessions: () => ctx.get('sessionPersistence')?.list?.(),
+      release: (id) => releaseSession(ctx.registry ?? ctx.root?.registry, id),
+      removeFiles: (id) => removeSessionFiles(dshHome(), id),
+      isLive: (id) => [...live.values()].includes(id),
+      warn: (message) => fail(message),
+    }).then((result) => {
+      if (result.found > 0) {
+        ctx.logger?.info?.(`[temp-chat] swept ${result.removed}/${result.found} stale temp session(s)`)
+      }
+    }).catch((error) => fail(`sweep failed: ${String(error)}`))
+
+    // 旧版本的调试产物，已无用
+    for (const name of ['temp-chat-boot.json', 'temp-chat-rects.json']) {
+      try {
+        rmSync(join(dshHome(), name), { force: true })
+      } catch {
+        // 删不掉不影响功能
+      }
+    }
   })
 
   ctx.effect(() => () => {

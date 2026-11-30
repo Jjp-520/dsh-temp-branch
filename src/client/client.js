@@ -90,26 +90,8 @@
         }
       }
 
-      // 浮层由别的插件渲染，没有"设置矩形"的公开接口：
-      // 直接给它写内联样式，作为"不展开侧栏"那条路的兜底
-      function forcePanelRect(el, rect) {
-        var panel = findPanelAncestor(el)
-        if (!panel) return false
-        var box = panel.getBoundingClientRect()
-        var close = Math.abs(box.left - rect.x) < 8 && Math.abs(box.top - rect.y) < 8
-          && Math.abs(box.width - rect.w) < 8 && Math.abs(box.height - rect.h) < 8
-        if (close) return true
-        try {
-          panel.style.transform = 'none'
-          panel.style.left = rect.x + 'px'
-          panel.style.top = rect.y + 'px'
-          panel.style.width = rect.w + 'px'
-          panel.style.height = rect.h + 'px'
-          return true
-        } catch (_e) {
-          return false
-        }
-      }
+      // 浮层由别的插件渲染，没有"设置矩形"的公开接口；
+      // 尝试过直接写内联样式，但会和 dock kit 的重渲染打架（拖完变回默认大小），已放弃。
 
       // 同时写本地缓存与 host 文件：localStorage 按端口隔离，DSH 每次启动端口都变
       function pushRect(parentSessionId, rect) {
@@ -213,15 +195,23 @@
         }
         var ready = !!(resource && resource.value !== undefined)
 
-        // 正文挂载后，把本次想要的矩形直接写到浮层容器上（不依赖 float 的时序）
+        // 正文挂载后，再试一次把矩形交给 dock kit（它不接受就算了，绝不动内联样式）
         React.useEffect(function () {
           if (!ready) return undefined
           var parsed = parseAddress(String(contentId))
           if (!parsed || !pendingRect || parsed.parentSessionId !== pendingParent) return undefined
-          var apply = function () {
-            if (rootRef.current) forcePanelRect(rootRef.current, pendingRect)
+          var attempt = function () {
+            try {
+              var ctx = props.ctx
+              var tab = ctx.sidebarRight && ctx.sidebarRight.active ? ctx.sidebarRight.active() : null
+              if (!tab || tab.kind !== 'tempchat' || typeof ctx.sidebarRight.float !== 'function') return
+              ctx.sidebarRight.float(tab.id, {
+                x: pendingRect.x, y: pendingRect.y, w: pendingRect.w, h: pendingRect.h,
+                width: pendingRect.w, height: pendingRect.h,
+              })
+            } catch (_e) {}
           }
-          var timers = [0, 120, 320, 700].map(function (delay) { return window.setTimeout(apply, delay) })
+          var timers = [0, 200].map(function (delay) { return window.setTimeout(attempt, delay) })
           return function () { timers.forEach(function (timer) { window.clearTimeout(timer) }) }
         }, [ready, contentId])
 
@@ -334,8 +324,8 @@
           pendingRect = rect
           pendingParent = props.sessionId
           try {
-            // 直接以浮动方式打开：这样右栏不会展开
-            props.ctx.sidebarRight.openResource(address, { destination: 'float' })
+            // 直接在浮动面板里打开：右栏不展开；把矩形一并传过去，支持就一步到位
+            props.ctx.sidebarRight.openResource(address, { destination: 'float', rect: rect })
           } catch (error) {
             rollback(sessionId)
             throw error

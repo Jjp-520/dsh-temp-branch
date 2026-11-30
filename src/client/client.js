@@ -20,6 +20,7 @@
       // 当前临时会话（每个父会话只允许一个），用订阅让按钮与面板同步刷新
       var activeState = { sessionId: null, parentSessionId: null, tabId: null, turns: 0 }
       var activeRoot = null // 浮动面板里我们的容器，关闭前用它读真实矩形
+      var lastSessionId = null // 最近一次渲染会话头部时的 sessionId（给右下角圆圈用）
       var listeners = new Set()
       function setActive(patch) {
         activeState = Object.assign({}, activeState, patch)
@@ -290,8 +291,8 @@
         })
       }
 
-      function TempCircles(props) {
-        var parentSessionId = props.sessionId
+      function TempCircles() {
+        var parentSessionId = lastSessionId
         function go(mode) {
           if (!pluginCtx || !parentSessionId) {
             window.alert('拿不到当前会话，无法开启临时对话')
@@ -309,12 +310,16 @@
             style: {
               width: 30, height: 30, borderRadius: '50%', border: 'none', padding: 0,
               background: color, color: '#fff', fontSize: 11, lineHeight: '30px', textAlign: 'center',
-              cursor: 'pointer', boxShadow: '0 2px 6px rgba(0,0,0,.18)',
+              cursor: 'pointer', boxShadow: '0 2px 6px rgba(0,0,0,.18)', pointerEvents: 'auto',
             },
           }, label)
         }
         return h('div', {
-          style: { display: 'flex', flexDirection: 'column', gap: 6, alignItems: 'center', padding: '2px 4px' },
+          style: {
+            position: 'fixed', right: 10, bottom: '176px', zIndex: 10000,
+            display: 'flex', flexDirection: 'row', gap: 8, alignItems: 'center',
+            pointerEvents: 'none',
+          },
         },
         circle('with-context', '#2f6fed', '带', '带上下文开临时对话'),
         circle('fresh', '#f59e0b', '空', '不带上下文开临时对话'))
@@ -330,6 +335,7 @@
         var status = statusState[0]
         var setStatus = statusState[1]
         var mine = active.parentSessionId === props.sessionId || (!active.parentSessionId && !!active.sessionId)
+        lastSessionId = props.sessionId
 
         React.useEffect(function () {
           call('/status').then(setStatus).catch(function () {})
@@ -542,18 +548,16 @@
             }, TempButton)
           }, PLUGIN + ': header button')
 
-          // 输入框旁的圆形入口（原型）：上=带上下文，下=不带
+          // 输入框旁的圆形入口（原型）：横向排在右下角，每日推文按钮上方
           scope.effect(function () {
-            return scope.slots.inject('conversation.composer.dock', function () {
+            return scope.slots.inject('shell.overlay', function () {
               return scope.slots.register({
-                name: 'conversation.composer.dock',
+                name: 'shell.overlay',
                 id: PLUGIN + '-circles',
-                order: 5,
-                label: '临时对话',
-                inject: function (sessionId) { return { sessionId: sessionId } },
+                order: 110,
               }, TempCircles)
             })
-          }, PLUGIN + ': composer circles')
+          }, PLUGIN + ': floating circles')
         })
       }
 

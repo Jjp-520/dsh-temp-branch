@@ -67,8 +67,8 @@
       // 默认：屏幕正中，尺寸是原来的 1.5 倍（560×660 → 840×990），放不下就按屏收缩
       function centeredRect() {
         var viewport = viewportSize()
-        var w = Math.min(Math.round(560 * 1.5), Math.max(viewport.w - 40, 360))
-        var h = Math.min(Math.round(660 * 1.5), Math.max(viewport.h - 40, 360))
+        var w = Math.min(Math.round(560 * 1.2), Math.max(viewport.w - 40, 360))
+        var h = Math.min(Math.round(660 * 1.2), Math.max(viewport.h - 40, 360))
         return {
           x: Math.round((viewport.w - w) / 2),
           y: Math.round((viewport.h - h) / 2),
@@ -278,7 +278,8 @@
           var address = tempAddress(sessionId, props.sessionId)
           try {
             // 先打开（此时是停靠态），紧接着 float 成指定矩形——float 才接受矩形
-            props.ctx.sidebarRight.openResource(address)
+            // 直接以浮动方式打开：右栏不展开（代价是无法指定初始位置）
+            props.ctx.sidebarRight.openResource(address, { destination: 'float' })
           } catch (error) {
             rollback(sessionId)
             throw error

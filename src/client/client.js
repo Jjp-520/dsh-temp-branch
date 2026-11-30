@@ -1,4 +1,4 @@
-﻿// dsh-temp-chat 前端（经典脚本，React 由宿主提供）
+// dsh-temp-chat 前端（经典脚本，React 由宿主提供）
 //
 // 形态参照官方 dsh-client-ui-subagent 的 sidebar-chat：
 //   资源 dsh-resource://tempchat/session/<id>?parent=<pid>
@@ -128,6 +128,10 @@
         var bringPair = React.useState(null)
         var bringing = bringPair[0]
         var setBringing = bringPair[1]
+        // 带回成功后就地闪一下按钮文字（1.2 秒），不弹任何窗口
+        var donePair = React.useState(null)
+        var done = donePair[0]
+        var setDone = donePair[1]
 
         // 会话已经不在了（上次崩溃/强退留下的 tab）：3 秒后自动关掉这个空标签
         React.useEffect(function () {
@@ -156,8 +160,12 @@
             mode: mode,
           })
             .then(function (value) {
-              var how = value && value.mode === 'summary' ? '（模型总结版）' : '（最后一条回答原文）'
-              window.alert('已带回主对话' + how + '。')
+              // 成功后不弹窗：主对话里已经出现那条消息，本身就是反馈
+              if (value && value.length) {
+                console.info('[temp-chat] brought back ' + value.length + ' chars (' + value.mode + ')')
+                setDone(mode)
+                window.setTimeout(function () { setDone(null) }, 1200)
+              }
             })
             .catch(function (error) { window.alert('带回失败：' + error.message) })
             .then(function () { setBringing(null) })
@@ -181,7 +189,7 @@
               cursor: bringing ? 'default' : 'pointer',
               opacity: mine ? 0.6 : bringing ? 0.75 : 1,
             },
-          }, mine ? busyLabel : label)
+          }, mine ? busyLabel : (done === mode ? '已带回 ✓' : label))
         }
 
         return h('div', {

@@ -1,4 +1,4 @@
-import { readConfig } from './config.js'
+﻿import { readConfig } from './config.js'
 import { installIsolationB } from './isolation-b.js'
 import { openTempSession, closeTempSession } from './lifecycle.js'
 import { createHandlers } from './rpc.js'
@@ -11,7 +11,7 @@ import { randomUUID } from 'node:crypto'
 import { sweepStaleSessions } from './sweep.js'
 import { rmSync } from 'node:fs'
 import { isTempId } from './ids.js'
-import { removeSessionFiles } from './files.js'
+import { removeSessionFiles, listTempSessionIds } from './files.js'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
@@ -41,6 +41,7 @@ export function apply(ctx, rawConfig = {}) {
   }
 
   const dshHome = () => ctx.get('homePaths')?.home ?? process.env.DSH_HOME ?? join(homedir(), '.dsh')
+  const sessionsRoot = () => join(dshHome(), 'sessions')
 
   /** 父会话所在的工作区；找不到就用第一个。 */
   const workspaceFor = (parentSessionId) => {
@@ -199,7 +200,7 @@ export function apply(ctx, rawConfig = {}) {
         for (const [parent, id] of live) {
           if (id === sessionId) live.delete(parent)
         }
-        const removed = removeSessionFiles(dshHome(), sessionId)
+        const removed = removeSessionFiles(sessionsRoot(), sessionId)
         ctx.logger?.info?.(`[temp-chat] closed ${sessionId} (files removed: ${removed.length})`)
       } else {
         ctx.logger?.warn?.(`[temp-chat] close failed for ${sessionId}: ${result.reason}`)
@@ -287,9 +288,9 @@ export function apply(ctx, rawConfig = {}) {
 
     // 启动清扫：上一次进程遗留的临时会话（只靠客户端 /close-all 会漏）
     void sweepStaleSessions({
-      listSessions: () => ctx.get('sessionPersistence')?.list?.(),
+      listSessions: () => listTempSessionIds(sessionsRoot()).map((id) => ({ header: { id } })),
       release: (id) => releaseSession(ctx.registry ?? ctx.root?.registry, id),
-      removeFiles: (id) => removeSessionFiles(dshHome(), id),
+      removeFiles: (id) => removeSessionFiles(sessionsRoot(), id),
       isLive: (id) => [...live.values()].includes(id),
       warn: (message) => fail(message),
     }).then((result) => {

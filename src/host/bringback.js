@@ -16,3 +16,22 @@ export function formatBringBack(text, label = '来自临时对话') {
   if (!body) return ''
   return `【${label}】\n${body}`
 }
+
+/**
+ * 决定这段临时对话该带回什么。
+ *
+ * - `raw`：原样带回最后一条回答，不调模型（确定性、瞬时，测试与短问答用这条）；
+ * - `summary`：优先用模型结论，模型没给（路由不可用/空输出）就退回最后一条回答。
+ *
+ * 返回 undefined 表示还没东西可带。
+ */
+export function chooseBringBack(mode, messages, summary) {
+  const conclusion = typeof summary === 'string' ? summary.trim() : ''
+  const useSummary = mode !== 'raw' && conclusion !== ''
+  const body = useSummary ? conclusion : pickLastAssistant(messages)
+  if (!body) return undefined
+  return {
+    text: formatBringBack(body, useSummary ? '临时对话的结论' : '来自临时对话'),
+    mode: useSummary ? 'summary' : 'last',
+  }
+}

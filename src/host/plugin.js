@@ -5,7 +5,7 @@ import { createHandlers } from './rpc.js'
 import { releaseSession } from './release.js'
 import { toTextMessages } from './messages.js'
 import { formatContextBlock } from './context.js'
-import { pickLastAssistant, formatBringBack } from './bringback.js'
+import { chooseBringBack } from './bringback.js'
 import { buildSummaryPrompt } from './summarize.js'
 import { randomUUID } from 'node:crypto'
 import { sweepStaleSessions } from './sweep.js'
@@ -243,6 +243,8 @@ export function apply(ctx, rawConfig = {}) {
     register('/bring-back', async (body) => {
       const parentSessionId = body?.parentSessionId
       const sessionId = body?.sessionId
+      // raw = 原样带回最后一条回答（不调模型）；默认 summary = 让模型先总结
+      const mode = body?.mode === 'raw' ? 'raw' : 'summary'
       if (!parentSessionId || !sessionId) throw new Error('缺少会话 id')
       const sessions = ctx.get('sessions')
       const temp = sessions?.get?.(sessionId)
@@ -250,14 +252,16 @@ export function apply(ctx, rawConfig = {}) {
       if (!temp || !parent) throw new Error('会话不可用（可能已关闭）')
       const messages = toTextMessages(temp.deriveMessages())
       let summary = ''
-      try {
-        summary = await summarizeDiscussion(messages)
-      } catch (error) {
-        ctx.logger?.warn?.(`[temp-chat] summarize failed: ${String(error)}`)
+      if (mode === 'summary') {
+        try {
+          summary = await summarizeDiscussion(messages)
+        } catch (error) {
+          ctx.logger?.warn?.(`[temp-chat] summarize failed: ${String(error)}`)
+        }
       }
-      const body_ = summary || pickLastAssistant(messages)
-      if (!body_) throw new Error('还没有可带回的内容')
-      const text = formatBringBack(body_, summary ? '临时对话的结论' : '来自临时对话')
+      const picked = chooseBringBack(mode, messages, summary)
+      if (!picked) throw new Error('还没有可带回的内容')
+      const text = picked.text
 
       // 用 append 而不是 prompt：从插件上下文投递 prompt 会被网关拒绝（prompt rejected）。
       // 代价：不会自动触发一轮回复，模型下次发言时才会读到它。
@@ -267,8 +271,8 @@ export function apply(ctx, rawConfig = {}) {
         { role: 'user', content: [{ type: 'text', text }], source: { kind: 'user' } },
         { surfaceOp: 'append' },
       )
-      ctx.logger?.info?.(`[temp-chat] brought back ${text.length} chars into ${parentSessionId}`)
-      return { ok: true, length: text.length, mode: summary ? 'summary' : 'last' }
+      ctx.logger?.info?.(`[temp-chat] brought back ${text.length} chars into ${parentSessionId} (${picked.mode})`)
+      return { ok: true, length: text.length, mode: picked.mode }
     })
     register('/status', () => ({
       ready: state.ready,

@@ -124,7 +124,8 @@
         var ready = !!(resource && resource.value !== undefined)
         // 所有 hook 必须在任何条件 return 之前：上次把 useState 放在提前 return 之后，
         // ready 翻转时钩子数量变化，组件直接崩掉、面板空白。
-        var bringPair = React.useState(false)
+        // 存的是“正在执行哪种带回”：null | 'raw' | 'summary'，两个按钮共用一个状态。
+        var bringPair = React.useState(null)
         var bringing = bringPair[0]
         var setBringing = bringPair[1]
 
@@ -145,37 +146,50 @@
         }
         var parsedAddress = parseAddress(String(contentId || ''))
 
-        function bringBack() {
+        function bringBack(mode) {
           if (bringing) return
-          setBringing(true)
+          setBringing(mode)
           var sessionId = resource.value.sessionId
           call('/bring-back', {
             parentSessionId: parsedAddress && parsedAddress.parentSessionId,
             sessionId: sessionId,
+            mode: mode,
           })
             .then(function (value) {
-              window.alert('已把结论带回主对话' + (value && value.mode === 'summary' ? '（模型总结版）' : '（最后一条回答）') + '。')
+              var how = value && value.mode === 'summary' ? '（模型总结版）' : '（最后一条回答原文）'
+              window.alert('已带回主对话' + how + '。')
             })
             .catch(function (error) { window.alert('带回失败：' + error.message) })
-            .then(function () { setBringing(false) })
+            .then(function () { setBringing(null) })
+        }
+
+        // 普通函数，不是组件——不引入 hook，可以安全地在条件 return 之后定义
+        function bringButton(mode, label, busyLabel, title) {
+          var mine = bringing === mode
+          return h('button', {
+            type: 'button',
+            title: title,
+            disabled: !!bringing,
+            onClick: function () { bringBack(mode) },
+            style: {
+              padding: '4px 10px', fontSize: 12, lineHeight: '20px',
+              borderRadius: 999, border: '1px solid var(--dsh-border, #ddd)',
+              background: 'var(--dsh-surface, #fff)',
+              cursor: bringing ? 'default' : 'pointer',
+              opacity: mine ? 0.6 : 0.9,
+            },
+          }, mine ? busyLabel : label)
         }
 
         return h('div', {
           ref: rootRef,
           style: { height: '100%', minHeight: 0, display: 'flex', flexDirection: 'column', position: 'relative' },
         },
-        h('button', {
-          type: 'button',
-          title: '让模型把这段讨论总结成结论，再写回主对话',
-          disabled: bringing,
-          onClick: bringBack,
-          style: {
-            position: 'absolute', right: 12, top: 52, zIndex: 6,
-            padding: '4px 10px', fontSize: 12, lineHeight: '20px',
-            borderRadius: 999, border: '1px solid var(--dsh-border, #ddd)',
-            background: 'var(--dsh-surface, #fff)', cursor: bringing ? 'default' : 'pointer', opacity: bringing ? 0.6 : 0.9,
-          },
-        }, bringing ? '总结中…' : '总结并带回'),
+        h('div', {
+          style: { position: 'absolute', right: 12, top: 52, zIndex: 6, display: 'flex', gap: 6 },
+        },
+        bringButton('raw', '带回原文', '带回中…', '把最后一条回答原样写回主对话（不调模型，最快）'),
+        bringButton('summary', '总结并带回', '总结中…', '让模型把这段讨论总结成结论，再写回主对话')),
         h(props.SessionProvider, { session: resource.value.reference },
           props.renderSlot(CONVERSATION_SLOT, {})))
       }

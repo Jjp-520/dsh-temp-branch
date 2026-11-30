@@ -17,6 +17,53 @@
       var React = require('react')
       var h = React.createElement
 
+      // ── 浮窗矩形（与 src/client/rect.js 同一套逻辑，那边有单测）────────
+      var DEFAULT_RECT = { x: 120, y: 120, w: 420, h: 520 }
+      var MIN_W = 200
+      var MIN_H = 150
+
+      function rectKey(parentSessionId) {
+        return 'tempChat.rect.' + parentSessionId
+      }
+
+      function rectNum(value, fallback) {
+        return typeof value === 'number' && isFinite(value) ? value : fallback
+      }
+
+      function rectSize(value, fallback) {
+        return typeof value === 'number' && isFinite(value) && value > 0 ? value : fallback
+      }
+
+      function clampRect(rect, viewport) {
+        var vw = rectNum(viewport && viewport.w, 1280)
+        var vh = rectNum(viewport && viewport.h, 800)
+        var source = rect && typeof rect === 'object' ? rect : DEFAULT_RECT
+        var w = Math.min(Math.max(rectSize(source.w, DEFAULT_RECT.w), Math.min(MIN_W, vw)), vw)
+        var h = Math.min(Math.max(rectSize(source.h, DEFAULT_RECT.h), Math.min(MIN_H, vh)), vh)
+        var x = Math.min(Math.max(rectNum(source.x, DEFAULT_RECT.x), 0), Math.max(vw - w, 0))
+        var y = Math.min(Math.max(rectNum(source.y, DEFAULT_RECT.y), 0), Math.max(vh - h, 0))
+        return { x: x, y: y, w: w, h: h }
+      }
+
+      function loadRect(parentSessionId) {
+        try {
+          var raw = window.localStorage.getItem(rectKey(parentSessionId))
+          return raw ? JSON.parse(raw) : undefined
+        } catch (_e) {
+          return undefined
+        }
+      }
+
+      function saveRect(parentSessionId, rect) {
+        try {
+          window.localStorage.setItem(rectKey(parentSessionId), JSON.stringify(rect))
+        } catch (_e) {}
+      }
+
+      function viewportSize() {
+        return { w: window.innerWidth || 1280, h: window.innerHeight || 800 }
+      }
+
       // 当前临时会话（每个父会话只允许一个），用订阅让按钮与面板同步刷新
       var activeState = { sessionId: null, parentSessionId: null, tabId: null, turns: 0 }
       var listeners = new Set()
@@ -107,8 +154,22 @@
         } catch (error) {
           console.warn('[temp-chat] resource unavailable', error)
         }
-        if (!resource || resource.value === undefined) {
-          return h('div', { style: { padding: 12, fontSize: 13, opacity: 0.7 } }, '临时对话加载中…')
+        var ready = !!(resource && resource.value !== undefined)
+
+        // 会话已经不在了（上次崩溃/强退留下的 tab）：3 秒后自动关掉这个空标签
+        React.useEffect(function () {
+          if (ready) return undefined
+          var timer = window.setTimeout(function () {
+            try {
+              var actions = info && info.tab && info.tab.actions
+              if (actions && typeof actions.close === 'function') actions.close()
+            } catch (_e) {}
+          }, 3000)
+          return function () { window.clearTimeout(timer) }
+        }, [ready])
+
+        if (!ready) {
+          return h('div', { style: { padding: 12, fontSize: 13, opacity: 0.7 } }, '临时对话已结束')
         }
         return h('div', { style: { height: '100%', minHeight: 0, display: 'flex', flexDirection: 'column' } },
           h(props.SessionProvider, { session: resource.value.reference },
@@ -160,16 +221,22 @@
               })
               var address = tempAddress(value.sessionId, props.sessionId)
               try {
-                props.ctx.sidebarRight.openResource(address, { destination: 'float' })
+                props.ctx.sidebarRight.openResource(address)
               } catch (error) {
                 rollback(value.sessionId)
                 throw error
               }
-              // 记下标签 id，关闭时能精确关掉它
+              // 标签就位后：按父会话记住的位置把它浮出来（并钳进可见区）
               window.setTimeout(function () {
                 try {
                   var tab = props.ctx.sidebarRight.active ? props.ctx.sidebarRight.active() : null
-                  if (tab && tab.kind === 'tempchat') setActive({ tabId: tab.id })
+                  if (!tab || tab.kind !== 'tempchat') return
+                  setActive({ tabId: tab.id })
+                  var rect = clampRect(loadRect(props.sessionId), viewportSize())
+                  if (typeof props.ctx.sidebarRight.float === 'function') {
+                    props.ctx.sidebarRight.float(tab.id, rect)
+                  }
+                  saveRect(props.sessionId, rect)
                 } catch (_e) {}
               }, 300)
             })

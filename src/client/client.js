@@ -121,7 +121,14 @@
         var busyState = React.useState(false)
         var busy = busyState[0]
         var setBusy = busyState[1]
+        var statusState = React.useState({ ready: true, reason: null })
+        var status = statusState[0]
+        var setStatus = statusState[1]
         var mine = active.parentSessionId === props.sessionId || (!active.parentSessionId && !!active.sessionId)
+
+        React.useEffect(function () {
+          call('/status').then(setStatus).catch(function () {})
+        }, [])
 
         function closeTab(tabId) {
           try {
@@ -143,7 +150,7 @@
 
         function start() {
           setBusy(true)
-          call('/open', { mode: 'with-context', parentSessionId: props.sessionId })
+          call('/open', { mode: 'fresh', parentSessionId: props.sessionId })
             .then(function (value) {
               setActive({
                 sessionId: value.sessionId,
@@ -191,18 +198,23 @@
         return h('button', {
           type: 'button',
           className: 'dsh-temp-chat-btn',
-          disabled: busy,
-          title: mine ? '关闭并丢弃这段临时对话' : '开一个不进侧栏、关闭即销毁的临时对话',
+          disabled: busy || !status.ready,
+          title: status.ready
+            ? (mine ? '关闭并丢弃这段临时对话' : '开一个不进侧栏、关闭即销毁的临时对话')
+            : ('临时对话不可用：' + (status.reason || '未就绪')),
           onClick: function () { mine ? stop() : start() },
-        }, mine ? '关闭临时' : '临时')
+        }, status.ready ? (mine ? '关闭临时' : '临时') : '临时（不可用）')
       }
 
       // ── 注册 ──────────────────────────────────────────────────────
       function register(ctx) {
-        console.info('[temp-chat] client loaded')
+        // 页面刷新后旧的临时会话可能还在 host 里跑：启动即全部清掉（设计：刷新 = 关闭）
+        call('/close-all', {}).then(function (result) {
+          if (result && result.total) console.info('[temp-chat] closed orphans on load', result)
+        }).catch(function () {})
 
         // 资源 + 右栏 tab：等服务就绪再注册（缺 inject 会静默不执行，这是第一版的坑）
-        ctx.inject(['resources', 'sidebarRightTabs', 'sessions', 'slots'], function (scope) {
+        ctx.inject(['resources', 'sidebarRightTabs', 'sessions', 'slots', 'sidebarRight'], function (scope) {
           try {
           scope.effect(function () {
             return scope.resources.register({
@@ -276,6 +288,20 @@
               return scope.slots.register({ name: CONVERSATION_SLOT }, ConversationPanel)
             })
           }, PLUGIN + ': conversation slot')
+
+          // 直接关掉 tab（而不是点我们的按钮）时，也要把 host 会话关掉
+          scope.effect(function () {
+            if (!scope.sidebarRight || typeof scope.sidebarRight.registerCloseHandler !== 'function') {
+              return function () {}
+            }
+            return scope.sidebarRight.registerCloseHandler('tempchat', function () {
+              var sessionId = activeState.sessionId
+              if (!sessionId) return
+              call('/close', { sessionId: sessionId }).then(function (result) {
+                if (result.closed) setActive({ sessionId: null, parentSessionId: null, tabId: null, turns: 0 })
+              }).catch(function () {})
+            })
+          }, PLUGIN + ': tab close handler')
           } catch (error) {
             console.error('[temp-chat] 注册失败', error)
             window.alert('[temp-chat] 注册失败：' + (error && error.message))

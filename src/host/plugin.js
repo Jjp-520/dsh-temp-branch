@@ -20,11 +20,18 @@ export const API_PREFIX = '/api/temp-chat'
  */
 export function apply(ctx, rawConfig = {}) {
   const config = readConfig(rawConfig)
-  const state = { ready: false, reason: null, isolation: 'missing', mode: config.isolationMode }
+  const state = { ready: false, reason: null, isolation: 'missing', rpc: 'missing', mode: config.isolationMode }
 
   const fail = (reason) => {
     state.reason = reason
     ctx.logger?.warn?.(`[temp-chat] ${reason}`)
+  }
+
+  // fail closed：隔离层与 RPC 都就绪才算可用；只装好一层时按钮必须是灰的
+  const recompute = () => {
+    state.ready = state.isolation === 'ok' && state.rpc === 'ok'
+    if (state.isolation === 'failed') state.reason = state.reason ?? '隔离层不可用'
+    if (!state.ready && !state.reason) state.reason = '临时对话尚未就绪'
   }
 
   const dshHome = () => ctx.get('homePaths')?.home ?? process.env.DSH_HOME ?? join(homedir(), '.dsh')
@@ -49,6 +56,7 @@ export function apply(ctx, rawConfig = {}) {
         fail,
       )
       state.isolation = 'ok'
+      recompute()
       child.effect(
         () => () => {
           iso.restore()
@@ -65,6 +73,7 @@ export function apply(ctx, rawConfig = {}) {
 
   // ── 会话依赖：创建 / 读取 / 释放 ──────────────────────────────────
   const deps = {
+    warn: (message) => fail(message),
     async createSession(sessionId, seed, workspaceId) {
       const controller = ctx.get('sessionController')
       if (typeof controller?.create !== 'function') throw new Error('sessionController.create is unavailable')
@@ -105,8 +114,7 @@ export function apply(ctx, rawConfig = {}) {
       }
       return removed
     },
-    async attach(id, parentSessionId) {
-      const registry = ctx.get('workspaceRegistry')
+    async attach(id, parentSessionId) {      const registry = ctx.get('workspaceRegistry')
       const workspaces = registry?.list?.() ?? []
       if (workspaces.length === 0) return false
       const owns = (workspace) =>
@@ -125,6 +133,11 @@ export function apply(ctx, rawConfig = {}) {
   const handlers = createHandlers({
     open: async ({ mode, turns, parentSessionId }) => {
       if (!state.ready) throw new Error(state.reason ?? 'temp chat is not ready')
+      if (mode === 'with-context') {
+        // create 之后没有写入历史事件的接口（SessionCreateRequest 无 seed 字段），
+        // 先明确拒绝，而不是开一个"号称带了上下文"的空会话
+        throw new Error('带上下文功能尚未实现，请使用不带上下文')
+      }
       const parent = parentSessionId ?? ctx.get('sessionController')?.activeSessionId?.() ?? undefined
       if (parent) {
         const existing = live.get(parent)
@@ -180,6 +193,19 @@ export function apply(ctx, rawConfig = {}) {
 
     register('/open', (body) => handlers.open(body))
     register('/close', (body) => handlers.close(body))
+    register('/close-all', async () => {
+      const ids = [...live.values()]
+      let closed = 0
+      for (const id of ids) {
+        try {
+          const result = await handlers.close(id)
+          if (result.closed) closed += 1
+        } catch (error) {
+          ctx.logger?.warn?.(`[temp-chat] close-all failed for ${id}: ${String(error)}`)
+        }
+      }
+      return { total: ids.length, closed }
+    })
     register('/status', () => ({
       ready: state.ready,
       reason: state.reason,
@@ -187,12 +213,22 @@ export function apply(ctx, rawConfig = {}) {
       mode: state.mode,
     }))
 
-    state.ready = true
-    ctx.logger?.info?.('[temp-chat] rpc ready')
+    state.rpc = 'ok'
+    recompute()
+    ctx.logger?.info?.(`[temp-chat] rpc ready (ready=${state.ready})`)
   })
 
   ctx.effect(() => () => {
     state.ready = false
+    // 插件卸载/重载时把所有临时会话关掉，避免留下无人可见的后台会话
+    for (const id of [...live.values()]) {
+      try {
+        handlers.close(id)
+      } catch (error) {
+        ctx.logger?.warn?.(`[temp-chat] shutdown close failed for ${id}: ${String(error)}`)
+      }
+    }
+    live.clear()
   }, 'temp-chat.state')
 }
 

@@ -39,6 +39,12 @@ export async function closeTempSession(deps, sessionId) {
   await deps.release?.(sessionId)
   await deps.detach?.(sessionId)
 
+  const canVerify = typeof deps.agents?.get === 'function' || typeof deps.sessions?.get === 'function'
+  if (!canVerify) {
+    // 校验手段缺失时不能当作"已释放"——宁可报失败，也不谎报成功
+    return { closed: false, reason: 'cannot-verify-release' }
+  }
+
   const stillHeld = deps.agents?.get?.(sessionId) !== undefined || deps.sessions?.get?.(sessionId) !== undefined
   if (stillHeld) return { closed: false, reason: 'still-held' }
   return { closed: true }

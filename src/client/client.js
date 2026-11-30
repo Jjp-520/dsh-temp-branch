@@ -66,6 +66,7 @@
 
       // 当前临时会话（每个父会话只允许一个），用订阅让按钮与面板同步刷新
       var activeState = { sessionId: null, parentSessionId: null, tabId: null, turns: 0 }
+      var activeRoot = null // 浮动面板里我们的容器，关闭前用它读真实矩形
       var listeners = new Set()
       function setActive(patch) {
         activeState = Object.assign({}, activeState, patch)
@@ -160,28 +161,33 @@
         // 拖动/缩放结束后，把容器的真实矩形写回父会话的记忆键
         React.useEffect(function () {
           if (!ready) return undefined
-          var remember = function () {
-            var el = rootRef.current
-            if (!el) return
-            var parsed = parseAddress(String(contentId))
-            if (!parsed || !parsed.parentSessionId) return
-            var box = el.getBoundingClientRect()
-            if (!box || box.width < 50 || box.height < 50) return
-            saveRect(parsed.parentSessionId, {
-              x: Math.round(box.left),
-              y: Math.round(box.top),
-              w: Math.round(box.width),
-              h: Math.round(box.height),
-            })
-          }
-          window.addEventListener('mouseup', remember)
-          window.addEventListener('pointerup', remember)
-          window.addEventListener('resize', remember)
-          return function () {
-            window.removeEventListener('mouseup', remember)
-            window.removeEventListener('pointerup', remember)
-            window.removeEventListener('resize', remember)
-          }
+          var save = function () {
+          var el = rootRef.current || activeRoot
+          if (!el) return
+          var parsed = parseAddress(String(contentId))
+          if (!parsed || !parsed.parentSessionId) return
+          var box = el.getBoundingClientRect()
+          if (!box || box.width < 50 || box.height < 50) return
+          saveRect(parsed.parentSessionId, {
+            x: Math.round(box.left),
+            y: Math.round(box.top),
+            w: Math.round(box.width),
+            h: Math.round(box.height),
+          })
+        }
+        activeRoot = rootRef.current
+        window.addEventListener('mouseup', save)
+        window.addEventListener('pointerup', save)
+        window.addEventListener('resize', save)
+        // 拖动过程中也能记住（鼠标离开窗口时 mouseup 收不到）
+        var timer = window.setInterval(save, 1500)
+        return function () {
+          window.removeEventListener('mouseup', save)
+          window.removeEventListener('pointerup', save)
+          window.removeEventListener('resize', save)
+          window.clearInterval(timer)
+          if (activeRoot === rootRef.current) activeRoot = null
+        }
         }, [ready, contentId])
 
         // 会话已经不在了（上次崩溃/强退留下的 tab）：3 秒后自动关掉这个空标签
@@ -277,6 +283,9 @@
                 }
               }
               if (!place()) window.setTimeout(place, 250)
+              // 面板布局完成的时间点不确定：多点重试，已浮动时是无操作
+              window.setTimeout(place, 120)
+              window.setTimeout(place, 420)
             })
             .catch(function (error) { window.alert('无法开启临时对话：' + error.message) })
             .then(function () { setBusy(false) })
@@ -286,6 +295,18 @@
           var sessionId = active.sessionId
           var tabId = active.tabId
           if (!sessionId) return
+          // 关闭前再记一次真实矩形，防止定时保存刚好错过
+          try {
+            var box = activeRoot && activeRoot.getBoundingClientRect()
+            if (box && box.width >= 50 && box.height >= 50 && active.parentSessionId) {
+              saveRect(active.parentSessionId, {
+                x: Math.round(box.left),
+                y: Math.round(box.top),
+                w: Math.round(box.width),
+                h: Math.round(box.height),
+              })
+            }
+          } catch (_e) {}
           setBusy(true)
           call('/close', { sessionId: sessionId })
             .then(function (result) {

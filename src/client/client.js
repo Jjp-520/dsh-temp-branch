@@ -87,15 +87,11 @@
 
       // ── 会话头部按钮 ───────────────────────────────────────────────
       function TempButton(props) {
-        var menuState = React.useState(false)
-        var menu = menuState[0]
-        var setMenu = menuState[1]
         var busyState = React.useState(false)
         var busy = busyState[0]
         var setBusy = busyState[1]
 
         function start(mode) {
-          setMenu(false)
           setBusy(true)
           call('/open', { mode: mode })
             .then(function (value) {
@@ -113,41 +109,31 @@
             .then(function () { setBusy(false) })
         }
 
-        var items = [
-          h('button', { key: 'ctx', type: 'button', onClick: function () { start('with-context') } }, '带上下文（最近 6 轮）'),
-          h('button', { key: 'fresh', type: 'button', onClick: function () { start('fresh') } }, '不带上下文'),
-        ]
-        if (active.sessionId) {
-          items.push(h('button', {
-            key: 'close',
-            type: 'button',
-            onClick: function () {
-              setMenu(false)
-              call('/close', { sessionId: active.sessionId })
-                .then(function (result) {
-                  if (result.closed) { active.sessionId = null }
-                  else window.alert('关闭未完全成功：' + (result.reason || '未知原因'))
-                })
-                .catch(function (error) { window.alert(String(error.message)) })
-            },
-          }, '关闭当前临时对话'))
+        function onClick() {
+          console.info('[temp-chat] click', active.sessionId)
+          if (active.sessionId) {
+            if (!window.confirm('关闭当前临时对话？关闭后不留记录。')) return
+            call('/close', { sessionId: active.sessionId })
+              .then(function (result) {
+                if (result.closed) active.sessionId = null
+                else window.alert('关闭未完全成功：' + (result.reason || '未知原因'))
+              })
+              .catch(function (error) { window.alert(String(error.message)) })
+            return
+          }
+          var withContext = window.confirm(
+            '开启临时对话？\n\n确定 = 带上下文（最近 6 轮）\n取消 = 不带上下文',
+          )
+          start(withContext ? 'with-context' : 'fresh')
         }
 
-        return h('div', { style: { position: 'relative', display: 'inline-flex' } },
-          h('button', {
-            type: 'button',
-            className: 'dsh-temp-chat-btn',
-            disabled: busy,
-            title: '开一个不进侧栏、关闭即销毁的临时对话',
-            onClick: function () { setMenu(!menu) },
-          }, '临时'),
-          menu ? h('div', {
-            style: {
-              position: 'absolute', top: '100%', right: 0, marginTop: 6, zIndex: 40, minWidth: 190, padding: 6,
-              borderRadius: 8, border: '1px solid var(--dsh-border,#ddd)', background: 'var(--dsh-surface,#fff)',
-              boxShadow: '0 6px 20px rgba(0,0,0,.12)', display: 'flex', flexDirection: 'column', gap: 4,
-            },
-          }, items) : null)
+        return h('button', {
+          type: 'button',
+          className: 'dsh-temp-chat-btn',
+          disabled: busy,
+          title: '开一个不进侧栏、关闭即销毁的临时对话',
+          onClick: onClick,
+        }, active.sessionId ? '关闭临时' : '临时')
       }
 
       // ── 注册 ──────────────────────────────────────────────────────

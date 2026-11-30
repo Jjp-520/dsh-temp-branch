@@ -51,6 +51,13 @@ export function apply(ctx, rawConfig = {}) {
 
   // 浮窗矩形存 host 侧文件：localStorage 按端口隔离，DSH 每次启动端口都变
   const rectsPath = () => join(dshHome(), 'temp-chat-rects.json')
+  const bootPath = () => join(dshHome(), 'temp-chat-boot.json')
+  // 启动标记：用来确认"运行的到底是不是这份代码"
+  try {
+    writeFileSync(bootPath(), `${JSON.stringify({ at: new Date().toISOString(), pid: process.pid }, null, 2)}\n`, 'utf8')
+  } catch {
+    // 标记写不了不影响功能
+  }
   const readRects = () => {
     try {
       const parsed = JSON.parse(readFileSync(rectsPath(), 'utf8'))

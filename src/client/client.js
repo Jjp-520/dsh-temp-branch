@@ -83,41 +83,20 @@
       }
 
       function SidebarTab(props) {
-        var info = null
-        var infoError = null
-        var resource = null
-        var resError = null
-        try {
-          info = props.useTabInfo ? props.useTabInfo() : null
-        } catch (error) {
-          infoError = error && error.message
-        }
+        var info = props.useTabInfo()
         var contentId = info && info.tab ? info.tab.contentId : null
+        var resource = null
         try {
           if (props.useResource && contentId) resource = props.useResource(contentId)
         } catch (error) {
-          resError = error && error.message
+          console.warn('[temp-chat] resource unavailable', error)
         }
-        var ready = !!(resource && resource.value !== undefined)
-        if (ready) {
-          return h('div', { style: { height: '100%', minHeight: 0, display: 'flex', flexDirection: 'column' } },
-            h(props.SessionProvider, { session: resource.value.reference },
-              props.renderSlot(CONVERSATION_SLOT, {})))
+        if (!resource || resource.value === undefined) {
+          return h('div', { style: { padding: 12, fontSize: 13, opacity: 0.7 } }, '临时对话加载中…')
         }
-        return h('div', {
-          style: { padding: 12, fontSize: 12, lineHeight: 1.6, whiteSpace: 'pre-wrap', opacity: 0.85 },
-        }, [
-          '临时对话 · 调试信息',
-          'props: ' + Object.keys(props).join(', '),
-          'contentId: ' + String(contentId),
-          'useTabInfo: ' + typeof props.useTabInfo,
-          'useResource: ' + typeof props.useResource,
-          'SessionProvider: ' + typeof props.SessionProvider,
-          'renderSlot: ' + typeof props.renderSlot,
-          'infoError: ' + String(infoError),
-          'resError: ' + String(resError),
-          'resourceKeys: ' + (resource ? Object.keys(resource).join(',') : 'null'),
-        ].join('\n'))
+        return h('div', { style: { height: '100%', minHeight: 0, display: 'flex', flexDirection: 'column' } },
+          h(props.SessionProvider, { session: resource.value.reference },
+            props.renderSlot(CONVERSATION_SLOT, {})))
       }
 
       // ── 会话头部按钮 ───────────────────────────────────────────────

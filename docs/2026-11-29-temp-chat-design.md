@@ -279,3 +279,23 @@ host 与 client 通过两条 RPC 通信（沿用 `connection.fetch.register`，�
 - 多窗口同时开临时对话时的 id 冲突处理；
 - 深色主题下浮窗的配色；
 - 关闭确认框的文案与"不再询问"的存储位置。
+
+---
+
+## 12. 实施记录（2026-11-30 实测通过）
+
+下面每一条都是踩过坑之后确认的，不是推测：
+
+1. **客户端模块必须导出 `inject`**：`return { inject: ['slots', 'sidebarRight'], apply }`。只返回 `apply` 时 Cordis 不会调它，表现为「按钮根本没出现」且无任何报错。
+2. **访问 `ctx.sidebarRight` 必须声明**，否则抛 `cannot get property "sidebarRight" without inject`。
+3. **右栏 tab 的三件套**：`sidebarRightTabs.register({ id, kind, patterns, priority, title })` + `slots.register({ name: 'sidebar.right.pane.tab', key: <id>, children: {…} })` + 子插槽内容。
+4. **`props.useResource(contentId)`** 直接传 contentId；写成 `useResource(protocol)(contentId)` 会得到 `use is not a function`（协议只是类型参数）。
+5. **`sessions.retain(target, …)` 的 target 必须是普通会话 id 字符串**。传子代理地址 `{parentSessionId, childSessionId, mode}` 会让 UI 判定为子会话，输入框变成只读（"此子智能体暂时只读"）。
+6. **创建临时会话必须 `sessionController.create({ sessionId, workspaceId })`**。只传 `cwd` 会让会话落到 profile 目录，随后 `workspace.attachSession` 以 "its cwd resolves to …" 拒绝挂载。
+7. **会话本体渲染**：`renderFactorySlot('conversation.content', { variant: 'embedded', phase, hero }, { slots: { views } })`，复用官方的消息流、输入框、工具卡片与审批。
+8. **关闭后**：`sessions/*/tchat_*` 目录被删除，`workspace.json` 与投影缓存无新增条目。
+
+### 由此产生的实现约束
+
+- 临时会话**必须先解析出父会话所在工作区**，再按 workspaceId 创建；拿不到工作区时应中止并报错，而不是退回 cwd 路径。
+- 关闭流程必须是「取消审批 → 停回合 → 释放 agent → 摘工作区 → 删文件」，任一步失败都要如实报告。

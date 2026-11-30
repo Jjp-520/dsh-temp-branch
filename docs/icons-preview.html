@@ -12,7 +12,7 @@
   .blue { background: #2f6fed; }
   .yellow { background: #f59e0b; }
   .red { background: #dc2626; }
-  .s svg { width: 15px; height: 15px; }
+  .s svg { width: 18px; height: 18px; }
   .l svg { width: 60px; height: 60px; }
   .cap { color: #8b9aa8; font-size: 11px; }
 </style>
@@ -42,11 +42,11 @@ function svg(kind, bg) {
   }
   var body = ''
   if (kind === 'ctx') {
-    body += '<rect x="42" y="9" width="48" height="32" rx="11" fill="#fff" fill-opacity="0.28" stroke="#fff" stroke-opacity="0.95" stroke-width="6"/>'
+    body += '<rect x="46" y="4" width="48" height="32" rx="11" fill="#fff" fill-opacity="0.28" stroke="#fff" stroke-opacity="0.95" stroke-width="6"/>'
   }
-  body += '<rect x="12" y="30" width="64" height="38" rx="13" fill="none" stroke="' + bg + '" stroke-width="11"/>'
-  body += '<rect x="12" y="30" width="64" height="38" rx="13" fill="#fff"/>'
-  body += '<path d="M25 62 L45 62 L29 84 Z" fill="#fff" stroke="' + bg + '" stroke-width="4" stroke-linejoin="round"/>'
+  body += '<rect x="8" y="26" width="68" height="40" rx="15" fill="none" stroke="' + bg + '" stroke-width="10"/>'
+  body += '<path d="M22 62 L44 62 L26 92 Z" fill="#fff"/>'
+  body += '<rect x="8" y="26" width="68" height="40" rx="15" fill="#fff"/>'
   return open + body + '</svg>'
 }
 var map = { 'ctx': ['#2f6fed'], 'fresh': ['#f59e0b'], 'exit': ['#dc2626'] }

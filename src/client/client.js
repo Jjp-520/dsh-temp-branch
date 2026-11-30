@@ -1,4 +1,4 @@
-// dsh-temp-chat 前端（经典脚本，React 由宿主提供）
+﻿// dsh-temp-chat 前端（经典脚本，React 由宿主提供）
 //
 // 形态参照官方 dsh-client-ui-subagent 的 sidebar-chat：
 //   资源 dsh-resource://tempchat/session/<id>?parent=<pid>
@@ -296,7 +296,7 @@
 
         // 图形全部用内联 SVG 画：文字符号（×、带、空）靠行高居中，永远差半个像素，
         // 而且不同字体下大小不一。SVG 是几何居中，缩放任意尺寸都不糊。
-        var GLYPH = 15 // 26px 圆里的图形边长
+        var GLYPH = 18 // 26px 圆里的图形边长（留 4px 边）
         function Icon(props) {
           var k = GLYPH
           var wrap = {
@@ -316,22 +316,22 @@
           if (props.kind === 'ctx') {
             // 后层气泡＝被带进来的前文：细描边 + 淡填充，有形状但不抢主体
             shapes.push(h('rect', {
-              key: 'back', x: 42, y: 9, width: 48, height: 32, rx: 11,
+              key: 'back', x: 46, y: 4, width: 48, height: 32, rx: 11,
               fill: '#fff', fillOpacity: 0.28,
               stroke: '#fff', strokeOpacity: 0.95, strokeWidth: 6,
             }))
           }
           // 用圆底色描一圈再叠白面，制造两气泡之间的缝隙（否则会粘成一坨）
           shapes.push(h('rect', {
-            key: 'gap', x: 12, y: 30, width: 64, height: 38, rx: 13,
-            fill: 'none', stroke: bg, strokeWidth: 11,
+            key: 'gap', x: 8, y: 26, width: 68, height: 40, rx: 15,
+            fill: 'none', stroke: bg, strokeWidth: 10,
+          }))
+          // 尖脚先画、气泡后画，两者白色相叠，接缝处不会有缝
+          shapes.push(h('path', {
+            key: 'tail', d: 'M22 62 L44 62 L26 92 Z', fill: '#fff',
           }))
           shapes.push(h('rect', {
-            key: 'body', x: 12, y: 30, width: 64, height: 38, rx: 13, fill: '#fff',
-          }))
-          shapes.push(h('path', {
-            key: 'tail', d: 'M25 62 L45 62 L29 84 Z', fill: '#fff', stroke: bg, strokeWidth: 4,
-            strokeLinejoin: 'round',
+            key: 'body', x: 8, y: 26, width: 68, height: 40, rx: 15, fill: '#fff',
           }))
           return h('svg', wrap, shapes)
         }

@@ -14,7 +14,10 @@ export function createHandlers({ open, close }) {
       if (!MODES.has(mode)) throw new Error(`invalid mode: ${String(mode)}`)
       const raw = Number(body?.turns)
       const turns = Number.isInteger(raw) ? Math.min(Math.max(raw, 1), MAX_TURNS) : DEFAULT_TURNS
-      return open({ mode, turns })
+      const parentSessionId = typeof body?.parentSessionId === 'string' && body.parentSessionId
+        ? body.parentSessionId
+        : undefined
+      return open({ mode, turns, parentSessionId })
     },
     async close(body) {
       const sessionId = body?.sessionId

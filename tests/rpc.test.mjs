@@ -52,3 +52,10 @@ test('close passes the sessionId through', async () => {
   assert.deepEqual(await h.close({ sessionId: 'tchat_1' }), { closed: true })
   assert.equal(seen, 'tchat_1')
 })
+
+test('open forwards the parent session id', async () => {
+  let seen
+  const h = createHandlers({ open: async (req) => { seen = req; return {} }, close: async () => ({}) })
+  await h.open({ mode: 'fresh', parentSessionId: 'session-1' })
+  assert.equal(seen.parentSessionId, 'session-1')
+})

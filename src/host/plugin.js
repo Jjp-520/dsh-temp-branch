@@ -90,18 +90,31 @@ export function apply(ctx, rawConfig = {}) {
       }
       return removed
     },
+    async attach(id, parentSessionId) {
+      const registry = ctx.get('workspaceRegistry')
+      const workspaces = registry?.list?.() ?? []
+      if (workspaces.length === 0) return false
+      const owns = (workspace) =>
+        parentSessionId && Array.isArray(workspace?.record?.sessionIds)
+          ? workspace.record.sessionIds.includes(parentSessionId)
+          : false
+      const target = workspaces.find(owns) ?? workspaces[0]
+      if (typeof target?.attachSession !== 'function') return false
+      await target.attachSession(id)
+      return true
+    },
   }
 
   const handlers = createHandlers({
-    open: async ({ mode, turns }) => {
+    open: async ({ mode, turns, parentSessionId }) => {
       if (!state.ready) throw new Error(state.reason ?? 'temp chat is not ready')
-      const parentSessionId = ctx.get('sessionController')?.activeSessionId?.() ?? undefined
+      const parent = parentSessionId ?? ctx.get('sessionController')?.activeSessionId?.() ?? undefined
       const result = await openTempSession(
         {
           ...deps,
           persistence: { create: (id, seed) => deps.createSession(id, seed) },
         },
-        { parentSessionId, mode, turns },
+        { parentSessionId: parent, mode, turns },
       )
       ctx.logger?.info?.(`[temp-chat] opened ${result.sessionId} (${mode}, turns=${result.turns})`)
       return result

@@ -67,3 +67,10 @@ test('close refuses non-temp ids', async () => {
   assert.equal(r.closed, false)
   assert.equal(d.calls.length, 0)
 })
+
+test('open attaches the new session to the parent workspace', async () => {
+  const attached = []
+  const d = deps({ attach: async (id, parent) => { attached.push([id, parent]) } })
+  const r = await openTempSession(d, { parentSessionId: 's1', mode: 'fresh', turns: 6 })
+  assert.deepEqual(attached, [[r.sessionId, 's1']])
+})

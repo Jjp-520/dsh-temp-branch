@@ -135,7 +135,7 @@
 
         function start(mode) {
           setBusy(true)
-          call('/open', { mode: mode })
+          call('/open', { mode: mode, parentSessionId: props.sessionId })
             .then(function (value) {
               active.sessionId = value.sessionId
               active.parentSessionId = props.sessionId

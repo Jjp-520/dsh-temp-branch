@@ -16,6 +16,8 @@ export async function openTempSession(deps, { parentSessionId, mode, turns }) {
     used = snapshot.turns
   }
   await deps.persistence.create(sessionId, seed)
+  // 必须挂进父会话的工作区，否则前端会要求"选择工作区"，一选就把主视图导航走
+  await deps.attach?.(sessionId, parentSessionId)
   return { sessionId, turns: used }
 }
 

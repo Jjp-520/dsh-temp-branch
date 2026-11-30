@@ -74,3 +74,25 @@ test('open attaches the new session to the parent workspace', async () => {
   const r = await openTempSession(d, { parentSessionId: 's1', mode: 'fresh', turns: 6 })
   assert.deepEqual(attached, [[r.sessionId, 's1']])
 })
+
+test('open with context seeds the new session', async () => {
+  const seeded = []
+  const d = deps({
+    readMessages: () => [{ role: 'user', text: 'u1' }, { role: 'assistant', text: 'a1' }],
+    seed: async (id, seed) => { seeded.push([id, seed.map((m) => m.text)]) },
+  })
+  const r = await openTempSession(d, { parentSessionId: 's1', mode: 'with-context', turns: 6 })
+  assert.equal(r.turns, 1)
+  assert.deepEqual(seeded, [[r.sessionId, ['u1', 'a1']]])
+})
+
+test('a failed seed closes the session and rethrows', async () => {
+  const closed = []
+  const d = deps({
+    readMessages: () => [{ role: 'user', text: 'u1' }],
+    seed: async () => { throw new Error('append rejected') },
+    cancelApprovals: async (id) => closed.push(id),
+  })
+  await assert.rejects(() => openTempSession(d, { parentSessionId: 's1', mode: 'with-context', turns: 6 }), /append rejected/)
+  assert.equal(closed.length, 1)
+})

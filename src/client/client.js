@@ -168,7 +168,7 @@
 
         function start() {
           setBusy(true)
-          call('/open', { mode: 'fresh', parentSessionId: props.sessionId })
+          call('/open', { mode: 'with-context', parentSessionId: props.sessionId })
             .then(function (value) {
               setActive({
                 sessionId: value.sessionId,

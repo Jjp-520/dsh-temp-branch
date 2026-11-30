@@ -4,6 +4,7 @@ import { openTempSession, closeTempSession } from './lifecycle.js'
 import { createHandlers } from './rpc.js'
 import { releaseSession } from './release.js'
 import { toTextMessages } from './messages.js'
+import { formatContextBlock } from './context.js'
 import { isTempId } from './ids.js'
 import { removeSessionFiles } from './files.js'
 import { homedir } from 'node:os'
@@ -114,7 +115,8 @@ export function apply(ctx, rawConfig = {}) {
       }
       return removed
     },
-    async attach(id, parentSessionId) {      const registry = ctx.get('workspaceRegistry')
+    async attach(id, parentSessionId) {
+      const registry = ctx.get('workspaceRegistry')
       const workspaces = registry?.list?.() ?? []
       if (workspaces.length === 0) return false
       const owns = (workspace) =>
@@ -126,6 +128,20 @@ export function apply(ctx, rawConfig = {}) {
       await target.attachSession(id)
       return true
     },
+    // 把上下文写成一条 user/message（助手消息要求内嵌 provider stream，风险太高）
+    async seed(sessionId, seed) {
+      const text = formatContextBlock(seed)
+      if (!text) return
+      const session = ctx.get('sessions')?.get?.(sessionId)
+      if (!session || typeof session.append !== 'function') {
+        throw new Error('无法写入上下文：会话不可写')
+      }
+      session.append(
+        'user/message',
+        { role: 'user', content: [{ type: 'text', text }], source: { kind: 'user' } },
+        { surfaceOp: 'append' },
+      )
+    },
   }
 
   const live = new Map() // 父会话 id → 当前临时会话 id（单实例约束）
@@ -133,11 +149,6 @@ export function apply(ctx, rawConfig = {}) {
   const handlers = createHandlers({
     open: async ({ mode, turns, parentSessionId }) => {
       if (!state.ready) throw new Error(state.reason ?? 'temp chat is not ready')
-      if (mode === 'with-context') {
-        // create 之后没有写入历史事件的接口（SessionCreateRequest 无 seed 字段），
-        // 先明确拒绝，而不是开一个"号称带了上下文"的空会话
-        throw new Error('带上下文功能尚未实现，请使用不带上下文')
-      }
       const parent = parentSessionId ?? ctx.get('sessionController')?.activeSessionId?.() ?? undefined
       if (parent) {
         const existing = live.get(parent)

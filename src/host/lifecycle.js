@@ -17,6 +17,17 @@ export async function openTempSession(deps, { parentSessionId, mode, turns, work
   }
   // 优先按 workspaceId 创建：官方会自己解析 cwd 并挂进工作区
   await deps.persistence.create(sessionId, seed, workspaceId)
+  if (Array.isArray(seed) && seed.length > 0 && typeof deps.seed === 'function') {
+    try {
+      await deps.seed(sessionId, seed)
+    } catch (error) {
+      // 上下文没写进去就别把一个"号称带了上下文"的会话留给用户
+      try {
+        await closeTempSession(deps, sessionId)
+      } catch (_e) {}
+      throw error
+    }
+  }
   if (!workspaceId) {
     // 没拿到工作区时才手动挂；失败不阻断（前端会提示选择工作区）
     try {

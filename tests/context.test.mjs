@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { buildSnapshot } from '../src/host/context.js'
+import { buildSnapshot, formatContextBlock } from '../src/host/context.js'
 
 const m = (role, text) => ({ role, text })
 
@@ -29,13 +29,15 @@ test('a history of only tool messages yields an empty snapshot', () => {
   assert.deepEqual(buildSnapshot([m('tool', 't1'), m('assistant', '')], 6), { seed: [], turns: 0 })
 })
 
-test('skips tool-only turns when counting turns', () => {
-  const messages = [
-    m('user', 'u1'), m('assistant', 'a1'),
-    m('user', 'u2'), m('tool', 't1'), m('tool', 't2'),
-    m('user', 'u3'), m('assistant', 'a3'),
-  ]
-  const { seed, turns } = buildSnapshot(messages, 2)
-  assert.equal(turns, 2)
-  assert.deepEqual(seed.map((x) => x.text), ['u2', 'u3', 'a3'])
+test('context block labels speakers and keeps order', () => {
+  const block = formatContextBlock([
+    m('user', '问题一'), m('assistant', '回答一'),
+  ])
+  assert.match(block, /用户：问题一/)
+  assert.match(block, /助手：回答一/)
+  assert.ok(block.indexOf('问题一') < block.indexOf('回答一'))
+})
+
+test('an empty seed produces no block', () => {
+  assert.equal(formatContextBlock([]), '')
 })

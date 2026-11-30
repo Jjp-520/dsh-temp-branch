@@ -152,55 +152,60 @@
 
       // ── 注册 ──────────────────────────────────────────────────────
       function register(ctx) {
-        ctx.effect(function () {
-          return ctx.resources.register({
-            protocol: 'tempchat',
-            async *open(resourceAddress, options) {
-              var parsed = parseAddress(resourceAddress)
-              if (parsed === undefined) throw new Error('temp-chat: invalid address ' + resourceAddress)
-              var signal = options.signal
-              if (signal.aborted) return
-              var reference = ctx.sessions.retain({
-                parentSessionId: parsed.parentSessionId,
-                childSessionId: parsed.sessionId,
-                mode: 'unknown',
-              }, { source: 'tempChat', signal: signal })
-              try {
-                yield { ok: true, value: { sessionId: parsed.sessionId, reference: reference } }
-                await untilAbort(signal)
-              } finally {
-                reference.release()
-              }
-            },
-          })
-        }, PLUGIN + ': resources')
+        console.info('[temp-chat] client loaded')
 
-        ctx.effect(function () {
-          return ctx.sidebarRightTabs.register({
-            id: PLUGIN,
-            kind: 'tempchat',
-            patterns: [ADDRESS + '**'],
-            priority: 'builtin',
-            canOpen: function (address) { return parseAddress(address) !== undefined },
-            title: function () { return '临时对话' },
-          })
-        }, PLUGIN + ': tab type')
+        // 资源 + 右栏 tab：等服务就绪再注册（缺 inject 会静默不执行，这是第一版的坑）
+        ctx.inject(['resources', 'sidebarRightTabs', 'sessions', 'slots'], function (scope) {
+          scope.effect(function () {
+            return scope.resources.register({
+              protocol: 'tempchat',
+              async *open(resourceAddress, options) {
+                var parsed = parseAddress(resourceAddress)
+                if (parsed === undefined) throw new Error('temp-chat: invalid address ' + resourceAddress)
+                var signal = options.signal
+                if (signal.aborted) return
+                var reference = scope.sessions.retain({
+                  parentSessionId: parsed.parentSessionId,
+                  childSessionId: parsed.sessionId,
+                  mode: 'unknown',
+                }, { source: 'tempChat', signal: signal })
+                try {
+                  yield { ok: true, value: { sessionId: parsed.sessionId, reference: reference } }
+                  await untilAbort(signal)
+                } finally {
+                  reference.release()
+                }
+              },
+            })
+          }, PLUGIN + ': resources')
 
-        ctx.effect(function () {
-          return ctx.slots.inject('sidebar.right.pane.tab', function () {
-            return ctx.slots.register({
-              name: 'sidebar.right.pane.tab',
-              key: PLUGIN,
-              children: (function () { var o = {}; o[CONVERSATION_SLOT] = { kind: 'single', scope: 'session' }; return o })(),
-            }, SidebarTab)
-          })
-        }, PLUGIN + ': tab body')
+          scope.effect(function () {
+            return scope.sidebarRightTabs.register({
+              id: PLUGIN,
+              kind: 'tempchat',
+              patterns: [ADDRESS + '**'],
+              priority: 'builtin',
+              canOpen: function (address) { return parseAddress(address) !== undefined },
+              title: function () { return '临时对话' },
+            })
+          }, PLUGIN + ': tab type')
 
-        ctx.effect(function () {
-          return ctx.slots.inject(CONVERSATION_SLOT, function () {
-            return ctx.slots.register({ name: CONVERSATION_SLOT }, ConversationPanel)
-          })
-        }, PLUGIN + ': conversation slot')
+          scope.effect(function () {
+            return scope.slots.inject('sidebar.right.pane.tab', function () {
+              return scope.slots.register({
+                name: 'sidebar.right.pane.tab',
+                key: PLUGIN,
+                children: (function () { var o = {}; o[CONVERSATION_SLOT] = { kind: 'single', scope: 'session' }; return o })(),
+              }, SidebarTab)
+            })
+          }, PLUGIN + ': tab body')
+
+          scope.effect(function () {
+            return scope.slots.inject(CONVERSATION_SLOT, function () {
+              return scope.slots.register({ name: CONVERSATION_SLOT }, ConversationPanel)
+            })
+          }, PLUGIN + ': conversation slot')
+        })
 
         ctx.inject(['conversation'], function (scope) {
           scope.effect(function () {
@@ -214,7 +219,7 @@
         })
       }
 
-      return { apply: register }
+      return { inject: ['slots'], apply: register }
     },
   })
 })()

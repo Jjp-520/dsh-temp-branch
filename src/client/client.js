@@ -1,11 +1,8 @@
-// dsh-temp-chat 前端（经典脚本，React 由宿主提供）
+﻿// dsh-temp-chat 鍓嶇锛堢粡鍏歌剼鏈紝React 鐢卞涓绘彁渚涳級
 //
-// 形态参照官方 dsh-client-ui-subagent 的 sidebar-chat：
-//   资源 dsh-resource://tempchat/session/<id>?parent=<pid>
-//   → 右栏 tab 类型（patterns 匹配该资源）
-//   → tab 正文用 SessionProvider 包住会话，渲染 conversation.content（embedded）
-// 这样浮窗里就是**真正的对话界面**（消息流、输入框、工具卡片、审批），不用自己重写。
-;(function () {
+// 褰㈡€佸弬鐓у畼鏂?dsh-client-ui-subagent 鐨?sidebar-chat锛?//   璧勬簮 dsh-resource://tempchat/session/<id>?parent=<pid>
+//   鈫?鍙虫爮 tab 绫诲瀷锛坧atterns 鍖归厤璇ヨ祫婧愶級
+//   鈫?tab 姝ｆ枃鐢?SessionProvider 鍖呬綇浼氳瘽锛屾覆鏌?conversation.content锛坋mbedded锛?// 杩欐牱娴獥閲屽氨鏄?*鐪熸鐨勫璇濈晫闈?*锛堟秷鎭祦銆佽緭鍏ユ銆佸伐鍏峰崱鐗囥€佸鎵癸級锛屼笉鐢ㄨ嚜宸遍噸鍐欍€?;(function () {
   var PLUGIN = 'dsh-temp-chat'
   var API_PREFIX = '/api/temp-chat'
   var ADDRESS = 'dsh-resource://tempchat/session/'
@@ -17,8 +14,8 @@
       var React = require('react')
       var h = React.createElement
 
-      // ── 浮窗矩形（与 src/client/rect.js 同一套逻辑，那边有单测）────────
-      var DEFAULT_RECT = { x: 120, y: 120, w: 420, h: 520 }
+      // 鈹€鈹€ 娴獥鐭╁舰锛堜笌 src/client/rect.js 鍚屼竴濂楅€昏緫锛岄偅杈规湁鍗曟祴锛夆攢鈹€鈹€鈹€鈹€鈹€鈹€鈹€
+      var DEFAULT_RECT = { x: 120, y: 110, w: 560, h: 660 }
       var MIN_W = 200
       var MIN_H = 150
 
@@ -64,7 +61,7 @@
         return { w: window.innerWidth || 1280, h: window.innerHeight || 800 }
       }
 
-      // 当前临时会话（每个父会话只允许一个），用订阅让按钮与面板同步刷新
+      // 褰撳墠涓存椂浼氳瘽锛堟瘡涓埗浼氳瘽鍙厑璁镐竴涓級锛岀敤璁㈤槄璁╂寜閽笌闈㈡澘鍚屾鍒锋柊
       var activeState = { sessionId: null, parentSessionId: null, tabId: null, turns: 0 }
       var listeners = new Set()
       function setActive(patch) {
@@ -82,7 +79,7 @@
         return activeState
       }
 
-      // ── 资源地址 ──────────────────────────────────────────────────
+      // 鈹€鈹€ 璧勬簮鍦板潃 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
       function tempAddress(sessionId, parentSessionId) {
         var query = new URLSearchParams({ parent: parentSessionId || '' })
         return ADDRESS + encodeURIComponent(sessionId) + '?' + query.toString()
@@ -106,7 +103,7 @@
         })
       }
 
-      // ── RPC ───────────────────────────────────────────────────────
+      // 鈹€鈹€ RPC 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
       function call(path, body) {
         return window.fetch(API_PREFIX + path, {
           method: 'POST',
@@ -115,12 +112,12 @@
         })
           .then(function (r) { return r.json() })
           .then(function (payload) {
-            if (!payload || payload.ok !== true) throw new Error((payload && payload.error) || '请求失败')
+            if (!payload || payload.ok !== true) throw new Error((payload && payload.error) || '璇锋眰澶辫触')
             return payload.value
           })
       }
 
-      // ── 会话渲染（照搬官方 sidebar-chat 的三层）────────────────────
+      // 鈹€鈹€ 浼氳瘽娓叉煋锛堢収鎼畼鏂?sidebar-chat 鐨勪笁灞傦級鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
       function FixedChat(props) {
         return h(React.Fragment, null, props.renderSlot('conversation.session', { view: 'chat' }))
       }
@@ -141,7 +138,7 @@
         } catch (error) {
           return h('div', {
             style: { padding: 12, fontSize: 12, color: 'crimson', whiteSpace: 'pre-wrap' },
-          }, '临时对话渲染失败：' + (error && error.message))
+          }, '涓存椂瀵硅瘽娓叉煋澶辫触锛? + (error && error.message))
         }
       }
 
@@ -156,8 +153,7 @@
         }
         var ready = !!(resource && resource.value !== undefined)
 
-        // 会话已经不在了（上次崩溃/强退留下的 tab）：3 秒后自动关掉这个空标签
-        React.useEffect(function () {
+        // 浼氳瘽宸茬粡涓嶅湪浜嗭紙涓婃宕╂簝/寮洪€€鐣欎笅鐨?tab锛夛細3 绉掑悗鑷姩鍏虫帀杩欎釜绌烘爣绛?        React.useEffect(function () {
           if (ready) return undefined
           var timer = window.setTimeout(function () {
             try {
@@ -169,14 +165,14 @@
         }, [ready])
 
         if (!ready) {
-          return h('div', { style: { padding: 12, fontSize: 13, opacity: 0.7 } }, '临时对话已结束')
+          return h('div', { style: { padding: 12, fontSize: 13, opacity: 0.7 } }, '涓存椂瀵硅瘽宸茬粨鏉?)
         }
         return h('div', { style: { height: '100%', minHeight: 0, display: 'flex', flexDirection: 'column' } },
           h(props.SessionProvider, { session: resource.value.reference },
             props.renderSlot(CONVERSATION_SLOT, {})))
       }
 
-      // ── 会话头部按钮 ───────────────────────────────────────────────
+      // 鈹€鈹€ 浼氳瘽澶撮儴鎸夐挳 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
       function TempButton(props) {
         var active = useActive()
         var busyState = React.useState(false)
@@ -222,13 +218,12 @@
               var address = tempAddress(value.sessionId, props.sessionId)
               var rect = clampRect(loadRect(props.sessionId), viewportSize())
               try {
-                // 直接以浮动方式打开：先停靠再 float 会卡在右栏里，且会先闪一下侧栏
-                props.ctx.sidebarRight.openResource(address, { destination: 'float' })
+                // 鐩存帴浠ユ诞鍔ㄦ柟寮忔墦寮€锛氬厛鍋滈潬鍐?float 浼氬崱鍦ㄥ彸鏍忛噷锛屼笖浼氬厛闂竴涓嬩晶鏍?                props.ctx.sidebarRight.openResource(address, { destination: 'float' })
               } catch (error) {
                 rollback(value.sessionId)
                 throw error
               }
-              // 标签就位后再试一次 float（已浮动时是无操作），并记住矩形
+              // 鏍囩灏变綅鍚庡啀璇曚竴娆?float锛堝凡娴姩鏃舵槸鏃犳搷浣滐級锛屽苟璁颁綇鐭╁舰
               var place = function () {
                 try {
                   var tab = props.ctx.sidebarRight.active ? props.ctx.sidebarRight.active() : null
@@ -248,7 +243,7 @@
               }
               if (!place()) window.setTimeout(place, 250)
             })
-            .catch(function (error) { window.alert('无法开启临时对话：' + error.message) })
+            .catch(function (error) { window.alert('鏃犳硶寮€鍚复鏃跺璇濓細' + error.message) })
             .then(function () { setBusy(false) })
         }
 
@@ -260,7 +255,7 @@
           call('/close', { sessionId: sessionId })
             .then(function (result) {
               if (!result.closed) {
-                window.alert('关闭未完全成功：' + (result.reason || '未知原因'))
+                window.alert('鍏抽棴鏈畬鍏ㄦ垚鍔燂細' + (result.reason || '鏈煡鍘熷洜'))
                 return
               }
               closeTab(tabId)
@@ -275,20 +270,19 @@
           className: 'dsh-temp-chat-btn',
           disabled: busy || !status.ready,
           title: status.ready
-            ? (mine ? '关闭并丢弃这段临时对话' : '开一个不进侧栏、关闭即销毁的临时对话')
-            : ('临时对话不可用：' + (status.reason || '未就绪')),
+            ? (mine ? '鍏抽棴骞朵涪寮冭繖娈典复鏃跺璇? : '寮€涓€涓笉杩涗晶鏍忋€佸叧闂嵆閿€姣佺殑涓存椂瀵硅瘽')
+            : ('涓存椂瀵硅瘽涓嶅彲鐢細' + (status.reason || '鏈氨缁?)),
           onClick: function () { mine ? stop() : start() },
-        }, status.ready ? (mine ? '关闭临时' : '临时') : '临时（不可用）')
+        }, status.ready ? (mine ? '鍏抽棴涓存椂' : '涓存椂') : '涓存椂锛堜笉鍙敤锛?)
       }
 
-      // ── 注册 ──────────────────────────────────────────────────────
+      // 鈹€鈹€ 娉ㄥ唽 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
       function register(ctx) {
-        // 页面刷新后旧的临时会话可能还在 host 里跑：启动即全部清掉（设计：刷新 = 关闭）
-        call('/close-all', {}).then(function (result) {
+        // 椤甸潰鍒锋柊鍚庢棫鐨勪复鏃朵細璇濆彲鑳借繕鍦?host 閲岃窇锛氬惎鍔ㄥ嵆鍏ㄩ儴娓呮帀锛堣璁★細鍒锋柊 = 鍏抽棴锛?        call('/close-all', {}).then(function (result) {
           if (result && result.total) console.info('[temp-chat] closed orphans on load', result)
         }).catch(function () {})
 
-        // 资源 + 右栏 tab：等服务就绪再注册（缺 inject 会静默不执行，这是第一版的坑）
+        // 璧勬簮 + 鍙虫爮 tab锛氱瓑鏈嶅姟灏辩华鍐嶆敞鍐岋紙缂?inject 浼氶潤榛樹笉鎵ц锛岃繖鏄涓€鐗堢殑鍧戯級
         ctx.inject(['resources', 'sidebarRightTabs', 'sessions', 'slots', 'sidebarRight'], function (scope) {
           try {
           scope.effect(function () {
@@ -300,7 +294,7 @@
                 if (parsed === undefined) throw new Error('temp-chat: invalid address ' + resourceAddress)
                 var signal = options.signal
                 if (signal.aborted) return
-                // 按普通会话 id retain：传子代理地址会让 UI 把它当子会话而变只读
+                // 鎸夋櫘閫氫細璇?id retain锛氫紶瀛愪唬鐞嗗湴鍧€浼氳 UI 鎶婂畠褰撳瓙浼氳瘽鑰屽彉鍙
                 var reference
                 try {
                   reference = scope.sessions.retain(parsed.sessionId, { source: 'tempChat', signal: signal })
@@ -333,7 +327,7 @@
               patterns: [ADDRESS + '**'],
               priority: 'builtin',
               canOpen: function (address) { return parseAddress(address) !== undefined },
-              title: function () { return '临时对话' },
+              title: function () { return '涓存椂瀵硅瘽' },
             })
             console.info('[temp-chat] tab type registered')
             return dispose
@@ -344,7 +338,7 @@
               var children = {}
               children[CONVERSATION_SLOT] = { kind: 'single', scope: 'session' }
               var disposers = []
-              // 正文既可能按类型 id 查，也可能按 kind 查——两个都注册，命中哪个算哪个
+              // 姝ｆ枃鏃㈠彲鑳芥寜绫诲瀷 id 鏌ワ紝涔熷彲鑳芥寜 kind 鏌モ€斺€斾袱涓兘娉ㄥ唽锛屽懡涓摢涓畻鍝釜
               ;[PLUGIN, 'tempchat'].forEach(function (key) {
                 try {
                   disposers.push(scope.slots.register({ name: 'sidebar.right.pane.tab', key: key, children: children }, SidebarTab))
@@ -364,7 +358,7 @@
             })
           }, PLUGIN + ': conversation slot')
 
-          // 直接关掉 tab（而不是点我们的按钮）时，也要把 host 会话关掉
+          // 鐩存帴鍏虫帀 tab锛堣€屼笉鏄偣鎴戜滑鐨勬寜閽級鏃讹紝涔熻鎶?host 浼氳瘽鍏虫帀
           scope.effect(function () {
             if (!scope.sidebarRight || typeof scope.sidebarRight.registerCloseHandler !== 'function') {
               return function () {}
@@ -378,8 +372,8 @@
             })
           }, PLUGIN + ': tab close handler')
           } catch (error) {
-            console.error('[temp-chat] 注册失败', error)
-            window.alert('[temp-chat] 注册失败：' + (error && error.message))
+            console.error('[temp-chat] 娉ㄥ唽澶辫触', error)
+            window.alert('[temp-chat] 娉ㄥ唽澶辫触锛? + (error && error.message))
           }
         })
 

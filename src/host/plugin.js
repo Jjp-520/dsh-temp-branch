@@ -205,18 +205,6 @@ export function apply(ctx, rawConfig = {}) {
       }
       return { total: ids.length, closed }
     })
-    register('/current', (body) => {
-      const parentSessionId = body?.parentSessionId
-      if (!parentSessionId) return { sessionId: null }
-      const sessionId = live.get(parentSessionId)
-      if (!sessionId) return { sessionId: null }
-      const alive = ctx.get('sessions')?.get?.(sessionId) !== undefined
-      if (!alive) {
-        live.delete(parentSessionId)
-        return { sessionId: null }
-      }
-      return { sessionId }
-    })
     register('/status', () => ({
       ready: state.ready,
       reason: state.reason,

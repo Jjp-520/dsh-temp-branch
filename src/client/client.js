@@ -1,4 +1,4 @@
-﻿// dsh-temp-chat 前端（经典脚本，React 由宿主提供）
+// dsh-temp-chat 前端（经典脚本，React 由宿主提供）
 //
 // 形态参照官方 dsh-client-ui-subagent 的 sidebar-chat：
 //   资源 dsh-resource://tempchat/session/<id>?parent=<pid>
@@ -209,6 +209,15 @@
                 return
               }
               closeTab(tabId)
+              // 关掉标签后把这一列收回去，否则会留下一个空侧栏
+              try {
+                var bar = props.ctx.sidebarRight
+                if (bar && typeof bar.isExpanded === 'function' && typeof bar.toggleExpanded === 'function' && bar.isExpanded()) {
+                  bar.toggleExpanded()
+                }
+              } catch (error) {
+                console.warn('[temp-chat] collapse sidebar failed', error)
+              }
               setActive({ sessionId: null, parentSessionId: null, tabId: null, turns: 0 })
             })
             .catch(function (error) { window.alert(String(error.message)) })

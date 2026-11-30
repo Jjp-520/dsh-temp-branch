@@ -126,20 +126,14 @@
           return function () { window.clearTimeout(timer) }
         }, [floating])
 
-        // 会话已经不在了（上次崩溃/强退留下的 tab）：3 秒后自动关掉这个空标签
-        React.useEffect(function () {
-          if (ready) return undefined
-          var timer = window.setTimeout(function () {
-            try {
-              var actions = info && info.tab && info.tab.actions
-              if (actions && typeof actions.close === 'function') actions.close()
-            } catch (_e) {}
-          }, 3000)
-          return function () { window.clearTimeout(timer) }
-        }, [ready])
-
+        // 加载失败时不要把面板关掉——把原因显示出来，别让用户面对一片空白
+        var failure = resource && resource.failure
         if (!ready) {
-          return h('div', { style: { padding: 12, fontSize: 13, opacity: 0.7 } }, '临时对话已结束')
+          return h('div', {
+            style: { padding: 14, fontSize: 13, lineHeight: 1.8, color: failure ? 'crimson' : 'inherit', opacity: 0.85 },
+          }, failure
+            ? '临时对话加载失败：' + JSON.stringify(failure)
+            : '临时对话已结束。点会话头部的「临时」重新开始。')
         }
         return h('div', {
           ref: rootRef,

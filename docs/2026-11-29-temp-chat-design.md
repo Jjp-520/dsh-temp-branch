@@ -172,9 +172,17 @@ host 与 client 通过两条 RPC 通信（沿用 `connection.fetch.register`，�
 
 ### 7.4 浮窗 UI
 
+**实现方式（2026-11-30 修订）**：不自己写聊天界面，改为**复用官方的嵌入式会话渲染**——官方 `dsh-client-ui-subagent` 的 sidebar-chat 已经证明右栏可以承载一个真实会话：
+
+1. 注册资源 `dsh-resource://tempchat/session/<id>?parent=<pid>`，`open()` 里 `sessions.retain()` 拿到 `SessionReference`，tab 关闭时释放；
+2. 注册右栏 tab 类型，`patterns: ['dsh-resource://tempchat/session/**']`、`priority: 'builtin'`；
+3. tab 正文用 `SessionProvider` 包住该 reference，渲染自有的 `tempchat.conversation` 子插槽；
+4. 该子插槽里调 `renderFactorySlot('conversation.content', { variant: 'embedded', phase, hero }, { slots: { views: FixedChat } })`。
+
+于是浮窗里就是**真正的对话界面**：消息流、输入框、工具卡片、审批全部由官方渲染，我们只负责“会话从哪来、什么时候销毁”。
+
 - 标题栏：`⚖ 临时对话` + 模式标记（带上下文时显示"已带入 N 轮"）+ 关闭按钮；停靠/缩放控件由 dock kit 提供；
-- 消息区：用户/助手消息正常渲染；**工具调用折叠成一行**（图标 + 工具名 + 状态），点击展开输出；
-- 输入区：文本框 + 发送；窄栏下附件入口隐藏（本版不支持附件）；
+- 关闭：从会话头部「临时」菜单里的「关闭当前临时对话」触发（关闭后不留下 tab）；
 - 空状态：一句提示"这里是临时对话，关闭后不会留下记录"。
 
 ### 7.5 关闭流程

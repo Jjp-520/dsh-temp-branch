@@ -11,8 +11,8 @@ export function pickLastAssistant(messages) {
 }
 
 /** 带回时在文本前加一个明确的来源标记，免得以后看不出它是外来的。 */
-export function formatBringBack(text) {
+export function formatBringBack(text, label = '来自临时对话') {
   const body = typeof text === 'string' ? text.trim() : ''
   if (!body) return ''
-  return `【来自临时对话】\n${body}`
+  return `【${label}】\n${body}`
 }

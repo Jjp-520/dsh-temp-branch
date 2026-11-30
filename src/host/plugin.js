@@ -6,6 +6,8 @@ import { releaseSession } from './release.js'
 import { toTextMessages } from './messages.js'
 import { formatContextBlock } from './context.js'
 import { pickLastAssistant, formatBringBack } from './bringback.js'
+import { buildSummaryPrompt } from './summarize.js'
+import { randomUUID } from 'node:crypto'
 import { sweepStaleSessions } from './sweep.js'
 import { rmSync } from 'node:fs'
 import { isTempId } from './ids.js'
@@ -145,6 +147,29 @@ export function apply(ctx, rawConfig = {}) {
 
   const live = new Map() // 父会话 id → 当前临时会话 id（单实例约束）
 
+  /** 让默认模型把整段讨论收敛成一段结论；拿不到模型路由就返回空串。 */
+  const summarizeDiscussion = async (messages) => {
+    const llm = ctx.get('llm')
+    if (!llm || typeof llm.stream !== 'function') return ''
+    const selection = ctx.get('agentDefaultModel')?.currentSelection?.()
+    const provider = selection?.provider
+    const model = selection?.model
+    if (!provider || !model) return ''
+    const { system, user } = buildSummaryPrompt(messages)
+    let text = ''
+    for await (const chunk of llm.stream({
+      provider,
+      model,
+      messages: [{ id: randomUUID(), role: 'user', content: [{ type: 'text', text: user }] }],
+      system,
+      maxTokens: 700,
+      signal: AbortSignal.timeout(60000),
+    })) {
+      if (chunk.type === 'text-delta') text += chunk.text
+    }
+    return text.trim()
+  }
+
   const handlers = createHandlers({
     open: async ({ mode, turns, parentSessionId }) => {
       if (!state.ready) throw new Error(state.reason ?? 'temp chat is not ready')
@@ -223,26 +248,27 @@ export function apply(ctx, rawConfig = {}) {
       const temp = sessions?.get?.(sessionId)
       const parent = sessions?.get?.(parentSessionId)
       if (!temp || !parent) throw new Error('会话不可用（可能已关闭）')
-      const text = formatBringBack(pickLastAssistant(toTextMessages(temp.deriveMessages())))
-      if (!text) throw new Error('还没有可带回的回答')
-
-      // 用 prompt 而不是 append：append 只写日志、不跑模型，主对话不会回话
-      const controller = ctx.get('sessionController')
-      if (controller && typeof controller.prompt === 'function') {
-        await controller.prompt(
-          { sessionId: parentSessionId, content: [{ type: 'text', text }] },
-          AbortSignal.timeout(20000),
-        )
-      } else {
-        if (typeof parent.append !== 'function') throw new Error('主会话不可写')
-        parent.append(
-          'user/message',
-          { role: 'user', content: [{ type: 'text', text }], source: { kind: 'user' } },
-          { surfaceOp: 'append' },
-        )
+      const messages = toTextMessages(temp.deriveMessages())
+      let summary = ''
+      try {
+        summary = await summarizeDiscussion(messages)
+      } catch (error) {
+        ctx.logger?.warn?.(`[temp-chat] summarize failed: ${String(error)}`)
       }
+      const body_ = summary || pickLastAssistant(messages)
+      if (!body_) throw new Error('还没有可带回的内容')
+      const text = formatBringBack(body_, summary ? '临时对话的结论' : '来自临时对话')
+
+      // 用 append 而不是 prompt：从插件上下文投递 prompt 会被网关拒绝（prompt rejected）。
+      // 代价：不会自动触发一轮回复，模型下次发言时才会读到它。
+      if (typeof parent.append !== 'function') throw new Error('主会话不可写')
+      parent.append(
+        'user/message',
+        { role: 'user', content: [{ type: 'text', text }], source: { kind: 'user' } },
+        { surfaceOp: 'append' },
+      )
       ctx.logger?.info?.(`[temp-chat] brought back ${text.length} chars into ${parentSessionId}`)
-      return { ok: true, length: text.length }
+      return { ok: true, length: text.length, mode: summary ? 'summary' : 'last' }
     })
     register('/status', () => ({
       ready: state.ready,

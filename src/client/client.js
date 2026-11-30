@@ -122,6 +122,11 @@
           console.warn('[temp-chat] resource unavailable', error)
         }
         var ready = !!(resource && resource.value !== undefined)
+        // 所有 hook 必须在任何条件 return 之前：上次把 useState 放在提前 return 之后，
+        // ready 翻转时钩子数量变化，组件直接崩掉、面板空白。
+        var bringPair = React.useState(false)
+        var bringing = bringPair[0]
+        var setBringing = bringPair[1]
 
         // 会话已经不在了（上次崩溃/强退留下的 tab）：3 秒后自动关掉这个空标签
         React.useEffect(function () {
@@ -141,13 +146,18 @@
         var parsedAddress = parseAddress(String(contentId || ''))
 
         function bringBack() {
+          if (bringing) return
+          setBringing(true)
           var sessionId = resource.value.sessionId
           call('/bring-back', {
             parentSessionId: parsedAddress && parsedAddress.parentSessionId,
             sessionId: sessionId,
           })
-            .then(function () { window.alert('已把最后一条回答带回主对话。') })
+            .then(function (value) {
+              window.alert('已把结论带回主对话' + (value && value.mode === 'summary' ? '（模型总结版）' : '（最后一条回答）') + '。')
+            })
             .catch(function (error) { window.alert('带回失败：' + error.message) })
+            .then(function () { setBringing(false) })
         }
 
         return h('div', {
@@ -156,15 +166,16 @@
         },
         h('button', {
           type: 'button',
-          title: '把临时对话里最后一条回答写回主对话',
+          title: '让模型把这段讨论总结成结论，再写回主对话',
+          disabled: bringing,
           onClick: bringBack,
           style: {
             position: 'absolute', right: 12, top: 52, zIndex: 6,
             padding: '4px 10px', fontSize: 12, lineHeight: '20px',
             borderRadius: 999, border: '1px solid var(--dsh-border, #ddd)',
-            background: 'var(--dsh-surface, #fff)', cursor: 'pointer', opacity: 0.9,
+            background: 'var(--dsh-surface, #fff)', cursor: bringing ? 'default' : 'pointer', opacity: bringing ? 0.6 : 0.9,
           },
-        }, '带回'),
+        }, bringing ? '总结中…' : '总结并带回'),
         h(props.SessionProvider, { session: resource.value.reference },
           props.renderSlot(CONVERSATION_SLOT, {})))
       }

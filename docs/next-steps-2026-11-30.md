@@ -35,3 +35,12 @@
 ## 四、已知限制（写在纸上，别当 bug 查）
 
 - 临时会话与主会话之间没有跨会话写消息的 API：`session.append` 只作用于本会话处理器。要把结论带回主对话，目前只能靠文件 + 一句指路（就是这份文档）。
+
+## 五、四项待办的完成情况（2026-11-30 13:10）
+
+1. ✅ 启动清扫：新增 `src/host/sweep.js`（6 条测试），RPC 就绪后清扫非活跃 `tchat_` 会话，并删除 `temp-chat-boot.json` / `temp-chat-rects.json`。
+2. ✅ 审批取消（I1）：核实 `ApprovalService` **没有 cancel**；审批随回合 signal 中止为 `cancelled`。已删除假的 `cancelApprovals` 路径。
+3. ✅ 部分关闭（I3）：`stop/release/detach` 各自独立执行并记录 `steps`，失败返回 `closed:false` + 全部原因；客户端区分“已停止未释放”与“完全没关”。
+4. ✅ 端到端测试：`tests/e2e.test.mjs`（4 条）串起 isolation + lifecycle + context + rpc，覆盖 open→seed→close、fresh 模式、seed 失败回滚、隔离可逆。
+
+当前：**11 个测试文件 / 55 条用例**全绿。

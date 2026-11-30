@@ -71,9 +71,15 @@
         var settling = shellPhase === 'blank' && session.openState === 'loading'
         var hero = shellPhase === 'blank' && session.openState === 'open'
         var phase = settling ? 'settling' : hero ? 'hero' : 'active'
-        return props.renderFactorySlot('conversation.content', { variant: 'embedded', phase: phase, hero: hero }, {
-          slots: { views: FixedChat },
-        })
+        try {
+          return props.renderFactorySlot('conversation.content', { variant: 'embedded', phase: phase, hero: hero }, {
+            slots: { views: FixedChat },
+          })
+        } catch (error) {
+          return h('div', {
+            style: { padding: 12, fontSize: 12, color: 'crimson', whiteSpace: 'pre-wrap' },
+          }, '临时对话渲染失败：' + (error && error.message))
+        }
       }
 
       function SidebarTab(props) {
@@ -88,10 +94,7 @@
         }
         var contentId = info && info.tab ? info.tab.contentId : null
         try {
-          if (props.useResource && contentId) {
-            var use = props.useResource('tempchat')
-            resource = use ? use(contentId) : null
-          }
+          if (props.useResource && contentId) resource = props.useResource(contentId)
         } catch (error) {
           resError = error && error.message
         }
